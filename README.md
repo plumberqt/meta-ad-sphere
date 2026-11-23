@@ -2,7 +2,7 @@
 
 > **Transform Meta Ads Library research into an interactive 3D rotating Earth orbit with live Fibonacci sphere physics, winning ad longevity signals, and bulk multi-format exports.**
 
-![AdSphere Preview](./assets/ad-sphere-preview.gif)
+![AdSphere 3D Earth Orbit Demo](./assets/ad-sphere-demo.gif)
 
 ---
 
