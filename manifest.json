@@ -1,0 +1,70 @@
+{
+  "manifest_version": 3,
+  "name": "AdSphere — 3D Meta Ads Earth Orbital Capture",
+  "short_name": "AdSphere",
+  "version": "1.0.0",
+  "description": "Captures Meta Ads Library creatives into an interactive 3D rotating Earth orbit with live Fibonacci sphere physics, winning ad longevity signals, and bulk multi-format exports.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Open AdSphere 3D Orbit",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background/service-worker.js"
+  },
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "downloads",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://*.facebook.com/ads/library/*",
+    "https://facebook.com/ads/library/*",
+    "https://*.fbcdn.net/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.facebook.com/ads/library/*",
+        "https://facebook.com/ads/library/*"
+      ],
+      "js": ["content-scripts/inject.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://*.facebook.com/ads/library/*",
+        "https://facebook.com/ads/library/*"
+      ],
+      "js": ["content-scripts/content.js"],
+      "css": ["content-scripts/earth-capsule.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "content-scripts/inject.js",
+        "icons/*",
+        "dashboard/*",
+        "lib/*"
+      ],
+      "matches": [
+        "https://*.facebook.com/*",
+        "https://facebook.com/*"
+      ]
+    }
+  ]
+}

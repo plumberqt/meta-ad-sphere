@@ -1,0 +1,126 @@
+/* AdSphere - Floating 3D Earth Orbital HUD Pill */
+
+#adsphere-capsule {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: rgba(15, 17, 23, 0.94);
+  color: #FFFFFF;
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  border-radius: 9999px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 20px rgba(59, 130, 246, 0.2);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  backdrop-filter: blur(10px);
+  user-select: none;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#adsphere-capsule:hover {
+  border-color: rgba(59, 130, 246, 0.8);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6), 0 0 25px rgba(59, 130, 246, 0.35);
+}
+
+/* Spinning Mini Globe Icon */
+.earth-spin-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, #3B82F6, #1E3A8A);
+  position: relative;
+  box-shadow: 0 0 10px #3B82F6;
+  animation: earth-spin 6s linear infinite;
+  flex: none;
+}
+
+.earth-spin-icon::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 3px;
+  width: 10px;
+  height: 8px;
+  border-radius: 40%;
+  background: #10B981;
+  opacity: 0.85;
+}
+
+@keyframes earth-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.sphere-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.sphere-orbit-count {
+  background: rgba(59, 130, 246, 0.2);
+  color: #93C5FD;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  padding: 3px 8px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sphere-btn {
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.15s ease;
+}
+
+.sphere-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.sphere-btn.active {
+  background: #10B981;
+  border-color: #10B981;
+}
+
+.sphere-btn.primary {
+  background: #F0541F;
+  border-color: #F0541F;
+}
+
+.sphere-btn.primary:hover {
+  background: #D8470F;
+}
+
+/* In-Page Card Longevity Tag */
+.adsphere-card-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 99;
+  background: rgba(15, 17, 23, 0.92);
+  color: #F0541F;
+  border: 1px solid rgba(240, 84, 31, 0.4);
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}

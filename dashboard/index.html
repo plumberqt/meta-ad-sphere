@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AdSphere — 3D Meta Ads Earth Orbital Capture</title>
+  <link rel="stylesheet" href="sphere-dashboard.css">
+  <link rel="icon" type="image/png" href="../icons/icon-32.png">
+</head>
+<body>
+
+  <div class="stage-wrapper">
+    <!-- Header -->
+    <header class="sphere-header">
+      <div class="brand-box">
+        <h1 class="brand-title">
+          <span class="globe-dot"></span>
+          AdSphere
+        </h1>
+        <span class="brand-sub">Meta Ads 3D Orbital Capture</span>
+      </div>
+
+      <div style="display: flex; gap: 10px; align-items: center;">
+        <button class="btn" id="btn-load-demo">Demo Orbit</button>
+        <button class="btn" id="btn-export-excel">📥 Export Excel</button>
+        <button class="btn" id="btn-bulk-zip">📦 Media ZIP</button>
+      </div>
+    </header>
+
+    <!-- 3D Earth Orbit Viewport -->
+    <div class="orbit-viewport" id="orbit-stage">
+      <!-- HUD info -->
+      <div class="orbit-hud">
+        <div class="hud-title">
+          <span>🌍 Live Earth Orbit: <b id="hud-orbit-count">0 Ads in Space</b></span>
+        </div>
+        <div class="hud-sub">
+          Drag anywhere to rotate the Earth • Click any orbiting ad tile to inspect details
+        </div>
+      </div>
+
+      <!-- Action controls -->
+      <div class="hud-controls">
+        <button class="btn btn-orbit" id="btn-sort-action">
+          <span>✨ Finish & Sort Piles</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Sorted Shelves (Rendered after "Finish & Sort") -->
+    <div class="sorted-shelves" id="sorted-shelves">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <h2 style="font-size: 20px; font-weight: 600;">Categorized Ad Intelligence Shelves</h2>
+        <button class="btn" id="btn-back-to-orbit">🌍 Return to 3D Earth Orbit</button>
+      </div>
+
+      <!-- Shelf 1: Winning Ads (30d+ Active) -->
+      <div class="shelf-section">
+        <div class="shelf-title">
+          <span>🔥 Winning Ads (>30 Days Continuous Scale)</span>
+          <span style="font-size: 12px; color: #EF4444;" id="winning-shelf-count">(0)</span>
+        </div>
+        <div class="shelf-grid" id="shelf-winning"></div>
+      </div>
+
+      <!-- Shelf 2: Video Creatives -->
+      <div class="shelf-section">
+        <div class="shelf-title">
+          <span>▶ High-Performing Video Creatives</span>
+          <span style="font-size: 12px; color: #3B82F6;" id="video-shelf-count">(0)</span>
+        </div>
+        <div class="shelf-grid" id="shelf-videos"></div>
+      </div>
+
+      <!-- Shelf 3: Carousels & Images -->
+      <div class="shelf-section">
+        <div class="shelf-title">
+          <span>❐ Static & Carousel Ad Assets</span>
+          <span style="font-size: 12px; color: #10B981;" id="static-shelf-count">(0)</span>
+        </div>
+        <div class="shelf-grid" id="shelf-statics"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detail Drawer -->
+  <div class="drawer-backdrop" id="drawer-backdrop"></div>
+  <div class="drawer-panel" id="drawer-panel">
+    <div class="drawer-header">
+      <div>
+        <h3 id="drawer-brand-name" style="font-size: 16px; font-weight: 600;">Ad Details</h3>
+        <span id="drawer-ad-id" style="font-size: 12px; color: var(--text-muted);">Library ID: 123456</span>
+      </div>
+      <button class="btn" id="drawer-close" style="padding: 4px 10px;">✕</button>
+    </div>
+
+    <div class="drawer-content">
+      <div id="drawer-media-box" style="border-radius: 12px; overflow: hidden; background: #000; max-height: 360px; display: flex; align-items: center; justify-content: center;"></div>
+
+      <div>
+        <div style="font-size: 12px; font-weight: 600; text-transform: uppercase; margin-bottom: 6px; color: var(--text-muted);">Primary Hook & Copy</div>
+        <div id="drawer-copy" style="background: var(--surface-2); padding: 14px; border-radius: 10px; font-size: 13px; line-height: 1.5; white-space: pre-wrap;"></div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+        <div style="background: var(--surface-2); padding: 10px; border-radius: 8px;">
+          <div style="font-size: 11px; color: var(--text-muted);">Active Days</div>
+          <div style="font-weight: 600; margin-top: 2px;" id="drawer-days">84 Days</div>
+        </div>
+        <div style="background: var(--surface-2); padding: 10px; border-radius: 8px;">
+          <div style="font-size: 11px; color: var(--text-muted);">Format</div>
+          <div style="font-weight: 600; margin-top: 2px;" id="drawer-format">Video</div>
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 10px; margin-top: 10px;">
+        <button class="btn btn-primary" id="drawer-download-btn">📥 Download Creative</button>
+        <a class="btn" id="drawer-live-btn" target="_blank">🏛 Meta Ad Library</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="../lib/xlsx.min.js"></script>
+  <script src="../lib/jszip.min.js"></script>
+  <script src="../lib/db.js"></script>
+  <script src="../lib/exporters.js"></script>
+  <script src="../lib/orbital-engine.js"></script>
+  <script src="sphere-dashboard.js"></script>
+</body>
+</html>

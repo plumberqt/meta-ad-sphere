@@ -1,0 +1,8 @@
+{
+  "name": "meta-ad-sphere",
+  "version": "1.0.0",
+  "description": "3D Meta Ads Earth Orbital Capture, Fibonacci Sphere Visualizer, and Swipefile Exporter",
+  "main": "background/service-worker.js",
+  "author": "KARAN",
+  "license": "MIT"
+}
