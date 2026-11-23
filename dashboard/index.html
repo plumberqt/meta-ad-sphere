@@ -1,130 +1,138 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AdSphere — 3D Meta Ads Earth Orbital Capture</title>
-  <link rel="stylesheet" href="sphere-dashboard.css">
-  <link rel="icon" type="image/png" href="../icons/icon-32.png">
-</head>
-<body>
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AdSphere — Meta Ads Intelligent Sorter</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="../icons/icon-32.png">
+    <meta name="manifest.open_in_tab" content="true">
+    <link rel="stylesheet" href="dashboard.css">
+  </head>
+  <body>
+    <a class="sr-only" href="#board">Skip to your library</a>
+    <div class="app" id="app">
+      <div class="fly-layer" id="fly-layer" aria-hidden="true"></div>
 
-  <div class="stage-wrapper">
-    <!-- Header -->
-    <header class="sphere-header">
-      <div class="brand-box">
-        <h1 class="brand-title">
-          <span class="globe-dot"></span>
-          AdSphere
-        </h1>
-        <span class="brand-sub">Meta Ads 3D Orbital Capture</span>
-      </div>
-
-      <div style="display: flex; gap: 10px; align-items: center;">
-        <button class="btn" id="btn-load-demo">Demo Orbit</button>
-        <button class="btn" id="btn-export-excel">📥 Export Excel</button>
-        <button class="btn" id="btn-bulk-zip">📦 Media ZIP</button>
-      </div>
-    </header>
-
-    <!-- 3D Earth Orbit Viewport -->
-    <div class="orbit-viewport" id="orbit-stage">
-      <!-- HUD info -->
-      <div class="orbit-hud">
-        <div class="hud-title">
-          <span>🌍 Live Earth Orbit: <b id="hud-orbit-count">0 Ads in Space</b></span>
+      <header class="hdr">
+        <div>
+          <div class="crumb">Personal <span aria-hidden="true">/</span> <b>Meta Ad Library</b></div>
+          <h1>Sorting my Meta Ad <em class="serif">saves</em></h1>
+          <p class="subtitle">Every ad creative you tracked or saved, now easier to find and analyze.</p>
         </div>
-        <div class="hud-sub">
-          Drag anywhere to rotate the Earth • Click any orbiting ad tile to inspect details
+        <div class="hdr-side">
+          <span class="pill" id="mode-pill"><span class="dot"></span><span id="mode-text">Your library</span></span>
+          <p class="privacy-line">Your ad library stays on your computer. We don't ask for your Meta credentials, and we don't send your creatives or copies to external servers.</p>
         </div>
+      </header>
+
+      <section class="banner" id="banner" role="status" aria-live="polite" hidden></section>
+
+      <section class="stats" aria-label="Library statistics">
+        <div class="stat"><div class="stat-label">Total saved</div><div class="stat-value" id="stat-total" data-testid="stat-total">0</div></div>
+        <div class="stat"><div class="stat-label">Videos</div><div class="stat-value" id="stat-reel">0</div></div>
+        <div class="stat"><div class="stat-label">Carousels</div><div class="stat-value" id="stat-carousel">0</div></div>
+        <div class="stat"><div class="stat-label">Single images</div><div class="stat-value" id="stat-single_post">0</div></div>
+        <div class="stat"><div class="stat-label">Winning (30d+)</div><div class="stat-value" id="stat-winning">0</div></div>
+        <div class="stat is-review"><div class="stat-label">Needs review</div><div class="stat-value" id="stat-review">0</div></div>
+      </section>
+
+      <div class="board" id="board">
+        <section class="col-cats" aria-labelledby="cats-title">
+          <div class="col-title"><h2 id="cats-title">Categories</h2><span>Marketing angles & industries</span></div>
+          <div class="cats" id="cats"></div>
+        </section>
+
+        <section class="col-pile" aria-labelledby="pile-title">
+          <div class="col-title"><h2 id="pile-title">Your ads</h2><span id="pile-note"></span></div>
+          <div class="pile-card">
+            <div class="pile-status"><div class="status-line" id="status-line" aria-live="polite"></div></div>
+            <div class="pile-anchor" id="pile-anchor">
+              <div class="pile-empty" id="pile-empty" hidden></div>
+              <div class="done-summary" id="done-summary" hidden></div>
+            </div>
+            <div class="capture-panel" id="capture-panel" hidden></div>
+          </div>
+        </section>
+
+        <aside class="col-formats" aria-labelledby="fmt-title">
+          <div class="col-title"><h2 id="fmt-title">Formats</h2><span id="unknown-note"></span></div>
+          <div class="formats" id="formats"></div>
+          <div class="review" id="review">
+            <h3><span>Needs a closer look</span><span class="badge" id="review-count">0</span></h3>
+            <p>Unassigned or multi-format ads. Click any card to categorize.</p>
+            <div class="review-list" id="review-list"></div>
+          </div>
+        </aside>
       </div>
 
-      <!-- Action controls -->
-      <div class="hud-controls">
-        <button class="btn btn-orbit" id="btn-sort-action">
-          <span>✨ Finish & Sort Piles</span>
-        </button>
-      </div>
+      <section class="export-cta" aria-labelledby="export-title">
+        <div>
+          <h2 id="export-title">You've collected these ad inspirations. Now they're actually <em class="serif">easy to find.</em></h2>
+          <p>Keep a copy of your organized library, browse it offline outside Meta, or share the swipe file with your creative and media buying team. All your ads, copies, categories and original links in one place.</p>
+          <div class="meta" id="export-meta">An Excel workbook with an overview, every ad item, video/carousel sheets, longevity signals, and one sheet per category. Completely local.</div>
+        </div>
+        <div class="export-actions">
+          <button class="btn btn-primary btn-lg" id="export-btn" type="button">Download my organised library (Excel)</button>
+          <span class="meta" id="export-status" aria-live="polite"></span>
+        </div>
+      </section>
+
+      <footer class="app-footer">
+        <span>AdSphere organizes a private local copy on this computer. It never modifies your Meta account or cookies.</span>
+        <span><button type="button" id="help-link">Keyboard shortcuts</button> · <button type="button" data-action="reset">Reset library…</button></span>
+      </footer>
     </div>
 
-    <!-- Sorted Shelves (Rendered after "Finish & Sort") -->
-    <div class="sorted-shelves" id="sorted-shelves">
-      <div style="display: flex; justify-content: space-between; align-items: center;">
-        <h2 style="font-size: 20px; font-weight: 600;">Categorized Ad Intelligence Shelves</h2>
-        <button class="btn" id="btn-back-to-orbit">🌍 Return to 3D Earth Orbit</button>
-      </div>
-
-      <!-- Shelf 1: Winning Ads (30d+ Active) -->
-      <div class="shelf-section">
-        <div class="shelf-title">
-          <span>🔥 Winning Ads (>30 Days Continuous Scale)</span>
-          <span style="font-size: 12px; color: #EF4444;" id="winning-shelf-count">(0)</span>
-        </div>
-        <div class="shelf-grid" id="shelf-winning"></div>
-      </div>
-
-      <!-- Shelf 2: Video Creatives -->
-      <div class="shelf-section">
-        <div class="shelf-title">
-          <span>▶ High-Performing Video Creatives</span>
-          <span style="font-size: 12px; color: #3B82F6;" id="video-shelf-count">(0)</span>
-        </div>
-        <div class="shelf-grid" id="shelf-videos"></div>
-      </div>
-
-      <!-- Shelf 3: Carousels & Images -->
-      <div class="shelf-section">
-        <div class="shelf-title">
-          <span>❐ Static & Carousel Ad Assets</span>
-          <span style="font-size: 12px; color: #10B981;" id="static-shelf-count">(0)</span>
-        </div>
-        <div class="shelf-grid" id="shelf-statics"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Detail Drawer -->
-  <div class="drawer-backdrop" id="drawer-backdrop"></div>
-  <div class="drawer-panel" id="drawer-panel">
-    <div class="drawer-header">
-      <div>
-        <h3 id="drawer-brand-name" style="font-size: 16px; font-weight: 600;">Ad Details</h3>
-        <span id="drawer-ad-id" style="font-size: 12px; color: var(--text-muted);">Library ID: 123456</span>
-      </div>
-      <button class="btn" id="drawer-close" style="padding: 4px 10px;">✕</button>
+    <!-- Floating bottom toolbar -->
+    <div class="toolbar" id="toolbar" role="toolbar" aria-label="Main controls">
+      <button class="btn btn-primary" id="sort-btn" type="button" title="Sort ads into categories (Space)">
+        <span>Sort the pile</span>
+        <kbd>Space</kbd>
+      </button>
+      <button class="btn" id="replay-btn" type="button" title="Replay the sorting animation (R)">
+        <span>Replay</span>
+        <kbd>R</kbd>
+      </button>
+      <button class="btn" id="demo-btn" type="button" title="Load sample Meta Ads to explore">
+        <span>Explore demo</span>
+      </button>
     </div>
 
-    <div class="drawer-content">
-      <div id="drawer-media-box" style="border-radius: 12px; overflow: hidden; background: #000; max-height: 360px; display: flex; align-items: center; justify-content: center;"></div>
-
-      <div>
-        <div style="font-size: 12px; font-weight: 600; text-transform: uppercase; margin-bottom: 6px; color: var(--text-muted);">Primary Hook & Copy</div>
-        <div id="drawer-copy" style="background: var(--surface-2); padding: 14px; border-radius: 10px; font-size: 13px; line-height: 1.5; white-space: pre-wrap;"></div>
-      </div>
-
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-        <div style="background: var(--surface-2); padding: 10px; border-radius: 8px;">
-          <div style="font-size: 11px; color: var(--text-muted);">Active Days</div>
-          <div style="font-weight: 600; margin-top: 2px;" id="drawer-days">84 Days</div>
-        </div>
-        <div style="background: var(--surface-2); padding: 10px; border-radius: 8px;">
-          <div style="font-size: 11px; color: var(--text-muted);">Format</div>
-          <div style="font-weight: 600; margin-top: 2px;" id="drawer-format">Video</div>
-        </div>
-      </div>
-
-      <div style="display: flex; gap: 10px; margin-top: 10px;">
-        <button class="btn btn-primary" id="drawer-download-btn">📥 Download Creative</button>
-        <a class="btn" id="drawer-live-btn" target="_blank">🏛 Meta Ad Library</a>
-      </div>
+    <!-- Keyboard shortcuts modal -->
+    <div class="help" id="help" role="dialog" aria-label="Keyboard shortcuts" hidden>
+      <h3>Keyboard shortcuts</h3>
+      <dl>
+        <dt><kbd>Space</kbd></dt><dd>Sort the pile</dd>
+        <dt><kbd>R</kbd></dt><dd>Replay the animation</dd>
+        <dt><kbd>H</kbd></dt><dd>Hide / show the toolbar</dd>
+        <dt><kbd>F</kbd></dt><dd>Full screen</dd>
+        <dt><kbd>L</kbd></dt><dd>Open the library</dd>
+        <dt><kbd>?</kbd></dt><dd>Show this panel</dd>
+      </dl>
     </div>
-  </div>
 
-  <script src="../lib/xlsx.min.js"></script>
-  <script src="../lib/jszip.min.js"></script>
-  <script src="../lib/db.js"></script>
-  <script src="../lib/exporters.js"></script>
-  <script src="../lib/orbital-engine.js"></script>
-  <script src="sphere-dashboard.js"></script>
-</body>
+    <!-- Reset Dialog -->
+    <dialog class="reset-dialog" id="reset-dialog" aria-labelledby="reset-title">
+      <h2 id="reset-title">Reset your library?</h2>
+      <p>This deletes all <b id="reset-count">0 ads</b>, their categories and your notes from this computer, so you can capture everything fresh from Meta Ads Library.</p>
+      <p class="reset-safe">Nothing changes on Meta Ads Library. Your accounts and bookmarks are untouched.</p>
+      <button class="btn btn-sm" type="button" id="reset-backup">Download a backup first (Excel)</button>
+      <label class="reset-label" for="reset-input">Type <b>RESET</b> to confirm</label>
+      <input id="reset-input" type="text" autocomplete="off" spellcheck="false">
+      <div class="reset-actions">
+        <button class="btn" type="button" id="reset-cancel">Cancel</button>
+        <button class="btn btn-danger" type="button" id="reset-confirm" disabled>Reset library</button>
+      </div>
+    </dialog>
+
+    <!-- Slide-over Library Sheet -->
+    <div class="overlay" id="library" role="dialog" aria-modal="true" aria-labelledby="lib-title" hidden></div>
+    
+    <!-- Toast notifications -->
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="../lib/xlsx.min.js"></script>
+    <script src="../lib/jszip.min.js"></script>
+    <script src="sphere-dashboard.js"></script>
+  </body>
 </html>

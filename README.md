@@ -1,75 +1,87 @@
-# AdSphere — 3D Meta Ads Earth Orbital Capture & Swipefile Visualizer
+# AdSphere — Meta Ads Intelligent Sorter & Swipe File Visualizer
 
-> **Transform Meta Ads Library research into an interactive 3D rotating Earth orbit with live Fibonacci sphere physics, winning ad longevity signals, and bulk multi-format exports.**
+> **Replicates the exact warm editorial UX, phyllotaxis spiral pile-spin, and Bezier flying-tiles sorting physics of IG sorted — engineered specifically for the Meta (Facebook) Ad Library with 100% language-agnostic extraction.**
 
-![AdSphere 3D Earth Orbit Demo](./assets/ad-sphere-demo.gif)
-
----
-
-## 🌍 What is AdSphere?
-
-Inspired by the iconic circular rotating pile (`pile-spin`) capture experience of **IG sorted**, **AdSphere** reimagines competitor ad intelligence for the **Meta (Facebook) Ad Library**.
-
-Instead of boring spreadsheets and static tables, every ad you discover pops into a **continuous 3D rotating Earth orbit**:
-1. **Live 3D Earth Globe**: Ad cards orbit around a glowing Earth sphere using golden-ratio Fibonacci lattice positioning.
-2. **Interactive Rotation**: Click and drag anywhere to spin the Earth globe in full 3D space.
-3. **Card Pop Physics**: As Meta Ads Library is scrolled, new cards spring-scale into existence and take their place in orbit.
-4. **"✨ Finish & Sort Piles" Dispersion**: With one click, the 3D rotating globe smoothly flies and disperses into categorized shelves (*Winning Ads 30d+*, *Video Creatives*, *Carousel & Image Assets*).
-5. **100% Local & Free**: Built on Chrome Manifest V3 with IndexedDB storage, SheetJS Excel export, and bulk ZIP media packaging. Zero external cloud servers, zero monthly subscriptions.
+![AdSphere Demo](./assets/ad-sphere-demo.gif)
 
 ---
 
-## ⚡ Core Features
+## 🌟 Why AdSphere?
 
-- **In-Page Holographic Earth Pill**: Floating widget on `facebook.com/ads/library/*` showing live satellite count of ads orbiting in space.
-- **Winning Ad Detector**: Computes continuous running duration (`🔥 84d Active`) directly from start dates.
-- **Slide-Over Detail Drawer**: Click any orbiting satellite card to open an inspector drawer with HD video streaming, full copy breakdown, and direct landing page links.
-- **Multi-Format Local Exporter**:
-  - **📥 Excel Workbook (`.xlsx`)**: Structured master sheet with hyperlinks.
-  - **📦 Bulk Media ZIP**: Downloads all HD MP4 videos and images packaged into clean folders.
+Performance marketers and creative strategists collect hundreds of ad inspirations from the **Meta Ads Library**, but managing them in static bookmarks or spreadsheets is slow and fragmented.
+
+**AdSphere** takes the acclaimed, award-winning interaction design from **IG sorted** and adapts it for the Meta Ads ecosystem:
+1. **Fermat's Spiral Phyllotaxis Rotating Pile**: As you discover ads on Meta Ads Library, they enter a continuous, smoothly rotating 3D orbital spiral pile (`pile-spin`) rendered using the golden angle ($\approx 137.5^\circ$).
+2. **Bezier Curve "Sort the Pile" Physics**: Tap `Space` or click **"Sort the pile"** to watch cards fly seamlessly across the screen along curved Bezier paths directly into category buttons on the left and format buttons on the right. Category badges bump and count up in real time!
+3. **100% Multi-Language Agnostic Extraction**: Solves the critical issue where extensions fail on non-English interfaces. AdSphere does **not** rely on localized text strings like "Library ID:" or "Active". It parses ad cards through pure URL regex, media elements, and React Fiber internal state across English, Spanish, French, Hindi, German, Portuguese, and more.
+4. **Exact Shadow DOM In-Page Panel**: Floats unobtrusively in the bottom-left corner of Meta Ads Library with a live status dot, count of captured ads, natural human auto-scroll toggle, pause/resume, and one-tap "Finish & sort".
+5. **Interactive Slide-Over Library**: Instant search across advertiser names, copy hooks, and IDs, with multi-format and category filters, live Meta links, and inline category re-assignment.
+6. **Multi-Sheet Local Excel Workbook**: One-click download of a clean `.xlsx` workbook containing an overview summary, all ads, winning ads ($30\text{d}+$), video formats, and dedicated sheets per category.
+7. **100% Private & Local**: Manifest V3, zero external cloud servers, zero database costs, zero cookies or login credentials stored.
 
 ---
 
-## 🏗 Architecture & Code Structure
+## ⚡ Key Features
+
+| Feature | Description |
+| :--- | :--- |
+| **Phyllotaxis Earth Pile** | Golden-angle spiral pile of ad thumbnails continuously rotating at $\sim 15^\circ/\text{s}$. |
+| **Flying Tiles Physics** | Quadratic Bezier curve flight trajectories with spring pop scale and dynamic badge bumps. |
+| **Language-Agnostic Scraper** | Scrapes Meta Ads Library regardless of Facebook display language. |
+| **In-Page Floating Panel** | Shadow DOM `<saved-sorted-panel>` at bottom-left with Auto-scroll, Pause, and Finish. |
+| **Natural Human Auto-Scroll** | Random step pacing ($55\%-85\%$ viewport) and organic delay ($1.3\text{s}-2.4\text{s}$) with stuck detection. |
+| **30d+ Winner Longevity** | Highlights scaled winners with $\ge 30$ continuous active days. |
+| **Slide-Over Library Sheet** | Instant search, category filters, copy inspector, and direct Meta Ad Library links. |
+| **Multi-Sheet Excel Export** | Offline `.xlsx` workbook with sheets for Overview, All Ads, Winners, Videos, and Categories. |
+| **Built-in Demo Mode** | Explore 20+ realistic Meta ads (Notion, AG1, Gymshark, Monday.com, Whoop) with zero setup. |
+
+---
+
+## 📁 Repository Structure
 
 ```
 D:\Karan\meta-ad-sphere/
-├── manifest.json                  # Manifest V3 (world: MAIN sniffer)
-├── icons/                         # 3D Earth Globe icons (16, 32, 48, 128px)
+├── manifest.json                  # Manifest V3 configuration (MAIN world sniffer + content script)
+├── icons/                         # Extension icons (16, 32, 48, 128px)
 ├── background/
-│   └── service-worker.js         # Downloads router & storage coordinator
+│   └── service-worker.js         # Message relay, download manager & storage router
 ├── content-scripts/
-│   ├── inject.js                 # /api/graphql/ network interceptor
-│   ├── content.js                # In-page Earth HUD pill & auto-scroll
-│   └── earth-capsule.css         # Spinning mini-globe styling
+│   ├── inject.js                 # MAIN world GraphQL state sniffer
+│   └── content.js                # Shadow DOM panel, class U auto-scroller & multi-language DOM scraper
 ├── dashboard/
-│   ├── index.html                # 3D Earth stage & categorized shelves
-│   ├── sphere-dashboard.css      # Space aesthetic & typography
-│   └── sphere-dashboard.js       # Orbit controller & shelf organizer
+│   ├── index.html                # 3-column editorial board (Cats, Rotating Pile, Formats, CTA)
+│   ├── dashboard.css             # Warm charcoal/cream editorial styling & animations
+│   └── sphere-dashboard.js       # Fermat spiral math, Bezier flight physics & Excel exporter
 ├── lib/
-│   ├── orbital-engine.js         # 3D Fibonacci sphere & rotation physics
-│   ├── db.js                     # Local IndexedDB storage engine
-│   ├── exporters.js              # Excel (.xlsx) & ZIP packagers
-│   ├── xlsx.min.js               # SheetJS engine
-│   └── jszip.min.js              # Client-side ZIP streamer
+│   ├── db.js                     # Local IndexedDB storage manager
+│   ├── xlsx.min.js               # SheetJS offline Excel generator
+│   └── jszip.min.js              # Client-side asset packager
 └── assets/
-    ├── ad-sphere-preview.gif     # Animated visual demonstration
-    └── fonts/                    # Offline Inter & Instrument Serif fonts
+    ├── ad-sphere-demo.gif        # Visual demonstration GIF
+    └── [woff/woff2 fonts]        # Offline Inter & Instrument Serif font files
 ```
 
 ---
 
-## 🚀 How to Install and Use
+## 🚀 How to Install & Use
 
 1. Open Google Chrome and go to `chrome://extensions/`.
-2. Turn **Developer mode** **ON** (top-right corner).
-3. Click **Load unpacked** (top-left).
+2. Enable **Developer mode** in the top-right corner.
+3. Click **Load unpacked** in the top-left corner.
 4. Select the folder: `D:\Karan\meta-ad-sphere`.
-5. Click the **AdSphere** icon in Chrome toolbar to open the 3D Earth stage.
-6. Click **Demo Orbit** to instantly watch 4 live brand campaigns (*Nike, Gymshark, Ridge Wallet, Lululemon*) orbit the Earth!
-7. Visit [facebook.com/ads/library](https://www.facebook.com/ads/library/) to capture real ads live into space.
+5. Navigate to [Meta Ads Library](https://www.facebook.com/ads/library/):
+   - Notice the sleek `<saved-sorted-panel>` floating in the bottom-left corner.
+   - Click **Auto-scroll** to let AdSphere gently capture ads as they load.
+   - Click **Finish & sort** to open the interactive dashboard.
+6. On the dashboard:
+   - Watch the ads rotate in the central golden-angle Earth-spiral pile.
+   - Press <kbd>Space</kbd> or click **Sort the pile** to watch the tiles fly into their respective categories!
+   - Click **Download my organised library (Excel)** for your offline swipe file.
 
 ---
 
-## 📜 License
-MIT License. Created by KARAN (plumberqt). Private repository.
+## 🔒 Privacy & Architecture
+
+- **Completely Local**: Runs 100% inside your Chrome browser.
+- **Zero External APIs**: No OpenAI, Claude, or third-party server calls needed for core sorting.
+- **Data Safety**: Resetting the extension deletes only your local cache; your Facebook account and bookmarks are never modified.
