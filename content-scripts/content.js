@@ -220,7 +220,7 @@
           pill.style.top = `${Math.min(window.innerHeight - 150, Math.max(10, y))}px`;
           pill.style.bottom = 'auto';
         }
-      } catch (e) {}
+      } catch (e) { }
 
       let isDragging = false;
       let startX = 0;
@@ -262,7 +262,7 @@
           const rect = pill.getBoundingClientRect();
           try {
             localStorage.setItem('adsphere_panel_pos', JSON.stringify({ x: rect.left, y: rect.top }));
-          } catch (e) {}
+          } catch (e) { }
         }
       });
     }
@@ -614,8 +614,8 @@
     let facebookPageUrl = '';
 
     const pageLink = card.querySelector('a[href*="facebook.com/"]:not([href*="ads/library"])') ||
-                     card.querySelector('a[role="link"]:not([href*="id="])') ||
-                     card.querySelector('strong, h3, h4, span[dir="auto"]');
+      card.querySelector('a[role="link"]:not([href*="id="])') ||
+      card.querySelector('strong, h3, h4, span[dir="auto"]');
     if (pageLink) {
       const rawText = pageLink.textContent.trim().split('\n')[0];
       if (rawText && rawText.length < 90) pageName = rawText;
@@ -752,7 +752,7 @@
       try {
         const uParam = new URL(outLink.href).searchParams.get('u');
         if (uParam) destinationUrl = decodeURIComponent(uParam);
-      } catch (e) {}
+      } catch (e) { }
     }
 
     let ctaText = 'Learn More';
@@ -788,8 +788,8 @@
     let startDate = new Date().toISOString();
     let isActive = true;
     const dateMatch = card.textContent.match(/(?:Started running on|En circulation depuis le|Inizio pubblicazione|Seit|Iniciou em|सक्रिय होने की तिथि:?)\s*([A-Za-z0-9, ]{6,30})/i) ||
-                      card.textContent.match(/\b(202[0-9]-[0-1][0-9]-[0-3][0-9])\b/) ||
-                      card.textContent.match(/\b([0-3]?[0-9]\s+[A-Za-z]{3,9},?\s+202[0-9])\b/);
+      card.textContent.match(/\b(202[0-9]-[0-1][0-9]-[0-3][0-9])\b/) ||
+      card.textContent.match(/\b([0-3]?[0-9]\s+[A-Za-z]{3,9},?\s+202[0-9])\b/);
     if (dateMatch && dateMatch[1]) {
       const parsed = Date.parse(dateMatch[1]);
       if (!isNaN(parsed)) {
@@ -901,13 +901,13 @@
       chrome.runtime.sendMessage({
         type: 'SAVE_ADS_BATCH',
         ads: items
-      }).catch(() => {});
+      }).catch(() => { });
       chrome.runtime.sendMessage({
         type: 'ss:items',
         items: items,
         status: { seen: capturedAds.size }
-      }).catch(() => {});
-    } catch (e) {}
+      }).catch(() => { });
+    } catch (e) { }
   }
 
   function init() {
