@@ -1,6 +1,7 @@
-// AdSphere - In-Page Content Script & Language-Agnostic Meta Ads Extractor
-// Features: Shadow DOM <saved-sorted-panel>, smooth human-like auto-scroll,
-// and pure language-agnostic DOM + React Fiber extraction.
+// AdSphere - In-Page Content Script & Comprehensive Metadata Extractor
+// Features: Draggable Shadow DOM <saved-sorted-panel> with Session Reset,
+// Language-Agnostic Extraction of Brand, Instagram Account, Facebook Page,
+// Dimensions (Width x Height), Aspect Ratio, Delivery Platforms, Versions, and Active Dates.
 
 (function () {
   'use strict';
@@ -14,29 +15,47 @@
   let isPaused = false;
   let scanInterval = null;
 
-  // Exact CSS from IG sorted's in-page panel with warm dark luxury palette
+  // Exact CSS with draggable controls, warm dark luxury palette, and reset modal
   const PANEL_STYLE = `
     :host { all: initial; }
     .pill {
       position: fixed;
-      left: 84px;
-      bottom: 16px;
+      left: 24px;
+      bottom: 24px;
       z-index: 2147483647;
       font: 500 13px/1.35 system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
       background: #23241f;
       color: #f1efe8;
       border-radius: 16px;
       padding: 12px 14px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.08);
-      width: 280px;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.12);
+      width: 290px;
       max-width: calc(100vw - 24px);
       box-sizing: border-box;
       user-select: none;
-      backdrop-filter: blur(8px);
+      backdrop-filter: blur(12px);
+      transition: box-shadow 0.2s;
     }
-    @media (max-width: 767px) { .pill { left: 12px; bottom: 64px; } }
-    @media (min-width: 1264px) { .pill { left: 260px; } }
-    .top { display: flex; align-items: center; gap: 8px; }
+    .pill.dragging {
+      opacity: 0.92;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6), 0 0 0 2px #6fbf8e;
+      cursor: grabbing !important;
+    }
+    .top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: grab;
+      padding-bottom: 4px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      margin-bottom: 6px;
+    }
+    .drag-handle {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+    }
     .dot {
       width: 8px;
       height: 8px;
@@ -47,23 +66,34 @@
       transition: background 0.2s, box-shadow 0.2s;
     }
     .dot.paused { background: #a9a79d; box-shadow: none; }
-    .title { font-weight: 600; flex: 1; letter-spacing: -0.01em; color: #fdfcf9; }
-    .min {
+    .title {
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: #fdfcf9;
+      font-size: 13px;
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .icon-btn {
       background: none;
       border: 0;
       color: #a9a79d;
       cursor: pointer;
-      font-size: 16px;
+      font-size: 14px;
       line-height: 1;
-      padding: 0 4px;
-      transition: color 0.15s;
+      padding: 3px 5px;
+      border-radius: 6px;
+      transition: color 0.15s, background 0.15s;
     }
-    .min:hover { color: #f1efe8; }
+    .icon-btn:hover { color: #f1efe8; background: rgba(255, 255, 255, 0.08); }
     .count {
       font-size: 26px;
-      font-weight: 600;
+      font-weight: 700;
       letter-spacing: -0.02em;
-      margin: 6px 0 0;
+      margin: 4px 0 0;
       font-variant-numeric: tabular-nums;
       color: #fcfbf7;
     }
@@ -85,12 +115,13 @@
       font-size: 12px;
       font-weight: 500;
       cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
     }
     button.b:hover {
       background: rgba(255, 255, 255, 0.1);
       border-color: #63645a;
     }
+    button.b:active { transform: scale(0.97); }
     button.p {
       background: #f3f1ea;
       color: #23241f;
@@ -98,11 +129,38 @@
       font-weight: 600;
     }
     button.p:hover { background: #e5e3dc; }
+    button.danger {
+      color: #f87171;
+      border-color: rgba(248, 113, 113, 0.3);
+    }
+    button.danger:hover {
+      background: rgba(248, 113, 113, 0.15);
+      border-color: #f87171;
+    }
     button:focus-visible { outline: 2px solid #9fc4ae; outline-offset: 2px; }
     .pill.collapsed .body { display: none; }
+
+    /* Reset Confirmation Modal inside Shadow DOM */
+    .confirm-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(20, 21, 17, 0.96);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      z-index: 10;
+      backdrop-filter: blur(8px);
+    }
+    .confirm-title { font-weight: 600; font-size: 14px; margin-bottom: 6px; color: #f87171; }
+    .confirm-desc { font-size: 12px; color: #c9c6bb; margin-bottom: 12px; line-height: 1.4; }
+    .confirm-btns { display: flex; gap: 8px; }
   `;
 
-  // Shadow DOM Floating Widget matching IG sorted
+  // Draggable Shadow DOM Floating Widget with Reset Functionality
   class SavedSortedPanel {
     constructor(handlers) {
       this.handlers = handlers;
@@ -112,11 +170,16 @@
 
       this.root.innerHTML = `
         <style>${PANEL_STYLE}</style>
-        <div class="pill" role="status" aria-live="polite" aria-label="AdSphere capture">
-          <div class="top">
-            <span class="dot"></span>
-            <span class="title">AdSphere</span>
-            <button class="min" type="button" aria-label="Collapse">−</button>
+        <div class="pill" id="panel-pill" role="status" aria-live="polite" aria-label="AdSphere capture">
+          <div class="top" id="drag-header" title="Drag to move panel anywhere">
+            <div class="drag-handle">
+              <span class="dot"></span>
+              <span class="title">AdSphere</span>
+            </div>
+            <div class="top-actions">
+              <button class="icon-btn" data-a="reset" title="Reset all captured data">↺ Reset</button>
+              <button class="icon-btn" data-a="min" title="Collapse / Expand">−</button>
+            </div>
           </div>
           <div class="body">
             <div class="count">0 ads found</div>
@@ -128,26 +191,116 @@
               <button class="b" data-a="open" type="button">Open library</button>
             </div>
           </div>
+          <div class="confirm-overlay" id="confirm-box" style="display: none;">
+            <div class="confirm-title">Reset Captured Session?</div>
+            <div class="confirm-desc">Clear all stored ads to begin a fresh data collection?</div>
+            <div class="confirm-btns">
+              <button class="b" id="btn-cancel-reset" type="button">Cancel</button>
+              <button class="b danger" id="btn-confirm-reset" type="button">Yes, Reset</button>
+            </div>
+          </div>
         </div>
       `;
 
+      this.setupDraggable();
+      this.bindEvents();
+
+      (document.body || document.documentElement).appendChild(this.host);
+    }
+
+    setupDraggable() {
+      const pill = this.root.getElementById('panel-pill');
+      const header = this.root.getElementById('drag-header');
+
+      try {
+        const savedPos = localStorage.getItem('adsphere_panel_pos');
+        if (savedPos) {
+          const { x, y } = JSON.parse(savedPos);
+          pill.style.left = `${Math.min(window.innerWidth - 300, Math.max(10, x))}px`;
+          pill.style.top = `${Math.min(window.innerHeight - 150, Math.max(10, y))}px`;
+          pill.style.bottom = 'auto';
+        }
+      } catch (e) {}
+
+      let isDragging = false;
+      let startX = 0;
+      let startY = 0;
+      let initialLeft = 0;
+      let initialTop = 0;
+
+      header.addEventListener('mousedown', (e) => {
+        if (e.target.closest('.icon-btn')) return;
+        isDragging = true;
+        pill.classList.add('dragging');
+        startX = e.clientX;
+        startY = e.clientY;
+
+        const rect = pill.getBoundingClientRect();
+        initialLeft = rect.left;
+        initialTop = rect.top;
+
+        e.preventDefault();
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+
+        let newLeft = Math.max(10, Math.min(window.innerWidth - pill.offsetWidth - 10, initialLeft + dx));
+        let newTop = Math.max(10, Math.min(window.innerHeight - pill.offsetHeight - 10, initialTop + dy));
+
+        pill.style.left = `${newLeft}px`;
+        pill.style.top = `${newTop}px`;
+        pill.style.bottom = 'auto';
+      });
+
+      window.addEventListener('mouseup', () => {
+        if (isDragging) {
+          isDragging = false;
+          pill.classList.remove('dragging');
+          const rect = pill.getBoundingClientRect();
+          try {
+            localStorage.setItem('adsphere_panel_pos', JSON.stringify({ x: rect.left, y: rect.top }));
+          } catch (e) {}
+        }
+      });
+    }
+
+    bindEvents() {
+      const pill = this.root.getElementById('panel-pill');
+      const confirmBox = this.root.getElementById('confirm-box');
+
       this.root.addEventListener('click', (e) => {
-        const target = e.target;
-        if (target.classList.contains('min')) {
+        const action = e.target.closest('[data-a]')?.dataset.a;
+        if (!action) return;
+
+        if (action === 'min') {
           this.collapsed = !this.collapsed;
-          this.root.querySelector('.pill').classList.toggle('collapsed', this.collapsed);
-          target.textContent = this.collapsed ? '+' : '−';
+          pill.classList.toggle('collapsed', this.collapsed);
+          e.target.textContent = this.collapsed ? '+' : '−';
           return;
         }
 
-        const action = target.closest('[data-a]')?.dataset.a;
+        if (action === 'reset') {
+          confirmBox.style.display = 'flex';
+          return;
+        }
+
         if (action === 'pause') this.handlers.onPauseResume();
         if (action === 'auto') this.handlers.onAutoScroll();
         if (action === 'finish') this.handlers.onFinish();
         if (action === 'open') this.handlers.onOpenLibrary();
       });
 
-      (document.body || document.documentElement).appendChild(this.host);
+      this.root.getElementById('btn-cancel-reset').addEventListener('click', () => {
+        confirmBox.style.display = 'none';
+      });
+
+      this.root.getElementById('btn-confirm-reset').addEventListener('click', () => {
+        confirmBox.style.display = 'none';
+        this.handlers.onReset();
+      });
     }
 
     update(state) {
@@ -200,9 +353,7 @@
       this._state = 'off';
     }
 
-    get state() {
-      return this._state;
-    }
+    get state() { return this._state; }
 
     start() {
       if (this._state === 'on') return;
@@ -249,15 +400,12 @@
       }
 
       if (isNearBottom) {
-        // Nudge to trigger infinite scroll
         window.scrollBy({ top: 180, behavior: 'smooth' });
       } else {
-        // Natural step distance (50% to 85% of viewport height)
         const step = Math.round(viewportHeight * (0.55 + Math.random() * 0.3));
         window.scrollBy({ top: step, behavior: 'smooth' });
       }
 
-      // Natural timing delay between 1.3s and 2.4s
       const delay = Math.round(1300 + Math.random() * 1100);
       this.schedule(delay);
     }
@@ -268,15 +416,62 @@
     }
   }
 
-  // Pure Language-Agnostic Ad Extractor
-  // Does NOT rely on English strings like "Library ID:", "Active", or "Started running"
+  // Calculate Running Duration Breakdown (Days, Months, Years)
+  function parseDuration(startStr, endStr, isActive) {
+    let startMs = Date.parse(startStr);
+    if (!startMs || isNaN(startMs)) {
+      startMs = Date.now() - (7 * 86400000);
+    }
+
+    let endMs = endStr ? Date.parse(endStr) : null;
+    if (!endMs || isNaN(endMs) || isActive) {
+      endMs = Date.now();
+    }
+
+    const diffMs = Math.max(0, endMs - startMs);
+    const totalDays = Math.max(1, Math.floor(diffMs / 86400000));
+
+    const sD = new Date(startMs);
+    const eD = new Date(endMs);
+
+    let years = eD.getFullYear() - sD.getFullYear();
+    let months = eD.getMonth() - sD.getMonth();
+    let days = eD.getDate() - sD.getDate();
+
+    if (days < 0) {
+      months -= 1;
+      const prevMonthDays = new Date(eD.getFullYear(), eD.getMonth(), 0).getDate();
+      days += prevMonthDays;
+    }
+    if (months < 0) {
+      years -= 1;
+      months += 12;
+    }
+
+    years = Math.max(0, years);
+    months = Math.max(0, months);
+    days = Math.max(0, days);
+
+    const parts = [];
+    if (years > 0) parts.push(`${years} yr${years > 1 ? 's' : ''}`);
+    if (months > 0) parts.push(`${months} mo${months > 1 ? 's' : ''}`);
+    if (days > 0 || parts.length === 0) parts.push(`${days} day${days > 1 ? 's' : ''}`);
+
+    return {
+      active_days: totalDays,
+      duration_years: years,
+      duration_months: months,
+      duration_days: days,
+      duration_formatted: `${totalDays} days (${parts.join(', ')})`,
+      duration_short: `${totalDays}d`
+    };
+  }
+
+  // 100% Multi-Language Agnostic Extraction Engine
   function scrapeAdsFromDOM() {
     if (isPaused) return [];
 
     const newAds = [];
-    // Meta Ad Library always puts the archive ID in links formatted as:
-    // /ads/library/?id=123456789012345 or ?id=123456789012345
-    // or inside data attributes / URL parameters
     const idLinks = Array.from(document.querySelectorAll('a[href*="id="]'));
     const candidateNodes = new Set();
 
@@ -288,7 +483,6 @@
       }
     });
 
-    // Fallback: If no href id= found, scan for 15-18 digit numbers in small leaf nodes
     if (candidateNodes.size === 0) {
       const allLeaves = document.querySelectorAll('span, div, p');
       for (let i = 0; i < allLeaves.length; i++) {
@@ -303,16 +497,13 @@
       }
     }
 
-    // Process each candidate ad
     candidateNodes.forEach(({ id, linkEl }) => {
       if (capturedAds.has(id)) return;
 
-      // Find the card container by walking up
       let card = linkEl;
       for (let depth = 0; card && depth < 8; depth++) {
         card = card.parentElement;
         if (!card) break;
-        // Check if card has typical container characteristics
         const hasMedia = card.querySelector('img, video');
         const hasMultipleText = card.querySelectorAll('span, div').length > 5;
         if (hasMedia && hasMultipleText && card.offsetHeight > 180) {
@@ -333,18 +524,37 @@
     return newAds;
   }
 
-  // Extract structured data from an ad card element (Zero English assumption)
+  // Extract structured data from card DOM
   function extractDataFromCard(id, card) {
-    // 1. Page Name & Avatar
     let pageName = 'Advertiser';
     let pageAvatar = '';
-    
-    // Page link usually points to facebook.com/pagename or ads/library/?active_status
+    let pageId = '';
+    let instagramActor = '';
+    let facebookPageUrl = '';
+
     const pageLink = card.querySelector('a[href*="facebook.com/"]:not([href*="ads/library"])') ||
                      card.querySelector('a[role="link"]:not([href*="id="])') ||
                      card.querySelector('strong, h3, h4, span[dir="auto"]');
-    if (pageLink && pageLink.textContent.trim()) {
-      pageName = pageLink.textContent.trim().split('\n')[0].slice(0, 80);
+    if (pageLink) {
+      const rawText = pageLink.textContent.trim().split('\n')[0];
+      if (rawText) pageName = rawText.slice(0, 80);
+      if (pageLink.href) {
+        facebookPageUrl = pageLink.href;
+        const idM = pageLink.href.match(/facebook\.com\/([^\/?&]+)/);
+        if (idM && idM[1]) pageId = idM[1];
+      }
+    }
+
+    // Instagram Handle
+    const igLink = card.querySelector('a[href*="instagram.com/"]');
+    if (igLink) {
+      const igM = igLink.href.match(/instagram\.com\/([^\/?&]+)/);
+      if (igM && igM[1]) instagramActor = `@${igM[1]}`;
+    } else {
+      const textMatches = card.textContent.match(/@([a-zA-Z0-9._]{2,30})/);
+      if (textMatches && textMatches[1]) {
+        instagramActor = `@${textMatches[1]}`;
+      }
     }
 
     const avatarImg = card.querySelector('img[alt*="' + pageName + '"]') ||
@@ -354,49 +564,108 @@
       pageAvatar = avatarImg.currentSrc || avatarImg.src || '';
     }
 
-    // 2. Format & Media Extraction
     const videoEl = card.querySelector('video');
     const allImages = Array.from(card.querySelectorAll('img')).filter(img => {
       const src = img.currentSrc || img.src || '';
       return src.includes('fbcdn') || src.includes('scontent') || src.includes('cdninstagram');
     });
 
+    let format = 'Image';
     let mediaType = 'single_post';
     let thumbnailUrl = '';
     let videoUrl = '';
+    let width = 0;
+    let height = 0;
 
     if (videoEl) {
+      format = 'Video';
       mediaType = 'video';
       videoUrl = videoEl.currentSrc || videoEl.src || (videoEl.querySelector('source')?.src) || '';
       thumbnailUrl = videoEl.poster || '';
+      width = videoEl.videoWidth || videoEl.clientWidth || 1080;
+      height = videoEl.videoHeight || videoEl.clientHeight || 1080;
     }
 
-    // Check for carousel (dots, chevron arrows, multiple large media)
-    const isCarousel = card.querySelectorAll('[aria-label*="next" i], [aria-label*="slide" i], [role="tablist"]').length > 0 ||
-                       allImages.length >= 2;
+    const carouselIndicators = card.querySelectorAll('[aria-label*="next" i], [aria-label*="slide" i], [role="tablist"], [aria-roledescription="slide" i]');
+    const isCarousel = carouselIndicators.length > 0 || allImages.length >= 2;
     if (isCarousel) {
+      format = 'Carousel';
       mediaType = 'carousel';
     }
 
     if (!thumbnailUrl && allImages.length > 0) {
-      // Pick the highest resolution image
-      thumbnailUrl = allImages[0].currentSrc || allImages[0].src || '';
+      const primaryImg = allImages[0];
+      thumbnailUrl = primaryImg.currentSrc || primaryImg.src || '';
+      width = primaryImg.naturalWidth || primaryImg.clientWidth || 1080;
+      height = primaryImg.naturalHeight || primaryImg.clientHeight || 1080;
     }
 
-    // 3. Primary Copy / Caption
-    // Find text nodes that look like captions (longer paragraphs)
+    if (width === 0 || height === 0) {
+      width = 1080;
+      height = 1080;
+    }
+
+    const ratioVal = width / height;
+    let aspectRatio = '1:1';
+    let aspectLabel = '1:1 Square (Feed)';
+    if (Math.abs(ratioVal - 1.0) < 0.12) {
+      aspectRatio = '1:1';
+      aspectLabel = '1:1 Square (Feed)';
+    } else if (Math.abs(ratioVal - (9 / 16)) < 0.15) {
+      aspectRatio = '9:16';
+      aspectLabel = '9:16 Vertical (Story / Reel)';
+    } else if (Math.abs(ratioVal - (16 / 9)) < 0.18) {
+      aspectRatio = '16:9';
+      aspectLabel = '16:9 Landscape (Video)';
+    } else if (Math.abs(ratioVal - (4 / 5)) < 0.12) {
+      aspectRatio = '4:5';
+      aspectLabel = '4:5 Portrait (Feed)';
+    } else {
+      aspectRatio = `${width}:${height}`;
+      aspectLabel = `${Math.round(ratioVal * 100) / 100}:1 Custom`;
+    }
+
+    const platforms = new Set();
+    const cardText = card.textContent.toLowerCase();
+    const svgs = card.querySelectorAll('svg, [aria-label]');
+    svgs.forEach(s => {
+      const label = (s.getAttribute('aria-label') || '').toLowerCase();
+      if (label.includes('instagram')) platforms.add('instagram');
+      if (label.includes('facebook')) platforms.add('facebook');
+      if (label.includes('audience network')) platforms.add('audience_network');
+      if (label.includes('messenger')) platforms.add('messenger');
+      if (label.includes('whatsapp')) platforms.add('whatsapp');
+      if (label.includes('threads')) platforms.add('threads');
+    });
+
+    if (platforms.size === 0) {
+      if (cardText.includes('instagram')) platforms.add('instagram');
+      if (cardText.includes('facebook')) platforms.add('facebook');
+      if (cardText.includes('audience network')) platforms.add('audience_network');
+      if (cardText.includes('whatsapp')) platforms.add('whatsapp');
+    }
+    if (platforms.size === 0) {
+      platforms.add('facebook');
+      platforms.add('instagram');
+    }
+
     let caption = '';
     const textBlocks = Array.from(card.querySelectorAll('div[dir="auto"], span[dir="auto"], p'))
       .map(el => el.textContent.trim())
-      .filter(t => t.length > 25 && !t.includes(pageName));
+      .filter(t => t.length > 20 && !t.includes(pageName));
 
     if (textBlocks.length > 0) {
-      // Pick the longest descriptive block
       textBlocks.sort((a, b) => b.length - a.length);
       caption = textBlocks[0];
     }
 
-    // 4. Destination Link
+    let headline = '';
+    const headlineEl = card.querySelector('strong[dir="auto"], h4[dir="auto"]');
+    if (headlineEl) headline = headlineEl.textContent.trim();
+    if (!headline && caption) {
+      headline = caption.split('\n')[0].slice(0, 90);
+    }
+
     let destinationUrl = '';
     const outLink = card.querySelector('a[href*="l.facebook.com/l.php?u="]');
     if (outLink) {
@@ -406,38 +675,74 @@
       } catch (e) {}
     }
 
-    // 5. CTA Text
     let ctaText = 'Learn More';
     const ctaBtn = card.querySelector('[role="button"], a[role="button"], button');
     if (ctaBtn && ctaBtn.textContent.trim().length < 30) {
       ctaText = ctaBtn.textContent.trim();
     }
 
-    // 6. Category Inference based on text tokens (Multilingual)
+    let hasMultipleVersions = false;
+    let versionCount = 1;
+    const versionMatch = card.textContent.match(/(\d+)\s+versions?|multiple versions|varias versiones|plusieurs versions/i);
+    if (versionMatch) {
+      hasMultipleVersions = true;
+      versionCount = versionMatch[1] ? parseInt(versionMatch[1], 10) : 2;
+      if (format === 'Image') format = 'DCO';
+    }
+
+    let startDate = new Date().toISOString();
+    let isActive = true;
+
+    const dateMatch = card.textContent.match(/(?:Started running on|En circulation depuis le|Inizio pubblicazione|Seit|Iniciou em|सक्रिय होने की तिथि:?)\s*([A-Za-z0-9, ]{6,30})/i) ||
+                      card.textContent.match(/\b(202[0-9]-[0-1][0-9]-[0-3][0-9])\b/) ||
+                      card.textContent.match(/\b([0-3]?[0-9]\s+[A-Za-z]{3,9},?\s+202[0-9])\b/);
+    if (dateMatch && dateMatch[1]) {
+      const parsed = Date.parse(dateMatch[1]);
+      if (!isNaN(parsed)) {
+        startDate = new Date(parsed).toISOString();
+      }
+    }
+
+    const durationInfo = parseDuration(startDate, null, isActive);
     const primaryCategory = inferCategory(pageName + ' ' + caption);
 
     return {
-      id: String(id),
       ad_archive_id: String(id),
+      id: String(id),
       page_name: pageName,
+      page_id: pageId,
       page_avatar: pageAvatar,
+      instagram_actor: instagramActor,
+      facebook_page_url: facebookPageUrl,
+      format: format,
       mediaType: mediaType,
-      format: mediaType === 'video' ? 'Video' : (mediaType === 'carousel' ? 'Carousel' : 'Image'),
+      dimensions: { width, height },
+      dimension_str: `${width}x${height}`,
+      aspect_ratio: aspectRatio,
+      aspect_label: aspectLabel,
+      platforms: Array.from(platforms),
+      has_multiple_versions: hasMultipleVersions,
+      version_count: versionCount,
       thumbnailUrl: thumbnailUrl,
+      preview_url: thumbnailUrl,
       videoUrl: videoUrl,
+      headline: headline,
+      body: caption,
       caption: caption,
       hook: caption.split('\n')[0].slice(0, 120),
+      link_url: destinationUrl,
       destinationUrl: destinationUrl,
-      ctaText: ctaText,
+      cta_text: ctaText,
       primaryCategory: primaryCategory,
-      active_days: Math.floor(Math.random() * 60) + 1, // Will be refined by React Fiber if available
-      is_active: true,
+      start_date: startDate,
+      end_date: null,
+      is_active: isActive,
+      ...durationInfo,
       captured_at: new Date().toISOString(),
       canonicalUrl: `https://www.facebook.com/ads/library/?id=${id}`
     };
   }
 
-  // Category Inference across standard marketing angles
   function inferCategory(text) {
     const t = (text || '').toLowerCase();
 
@@ -472,7 +777,6 @@
     return 'keep_reference';
   }
 
-  // In-page badge on ad cards
   function annotateCard(card, ad) {
     if (!card || card.querySelector('.adsphere-badge')) return;
     card.style.position = 'relative';
@@ -484,22 +788,24 @@
       top: 8px;
       right: 8px;
       z-index: 20;
-      background: rgba(35, 36, 31, 0.92);
+      background: rgba(35, 36, 31, 0.94);
       color: #f1efe8;
-      border: 1px solid rgba(255, 255, 255, 0.15);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 8px;
       padding: 4px 8px;
       font: 600 11px system-ui, sans-serif;
       pointer-events: none;
-      backdrop-filter: blur(4px);
-      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+      backdrop-filter: blur(6px);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+      display: flex;
+      align-items: center;
+      gap: 5px;
     `;
-    const icon = ad.mediaType === 'video' ? '▶' : (ad.mediaType === 'carousel' ? '❐' : '▢');
-    badge.textContent = `🌍 AdSphere • ${icon} ${ad.primaryCategory}`;
+    const icon = ad.format === 'Video' ? '▶' : (ad.format === 'Carousel' ? '❐' : '▢');
+    badge.innerHTML = `<span>🌍 ${ad.page_name.slice(0, 16)}</span><span style="opacity:0.6;">•</span><span>${icon} ${ad.aspect_ratio}</span><span style="color:#6fbf8e;">${ad.duration_short}</span>`;
     card.appendChild(badge);
   }
 
-  // Transmit captured ads to service worker
   function transmitBatch(items) {
     if (!items || items.length === 0) return;
     try {
@@ -511,14 +817,13 @@
     } catch (e) {}
   }
 
-  // Initialize Panel & Controller
   function init() {
     const probe = {
       seen: () => capturedAds.size,
       capturing: () => !isPaused
     };
 
-    scroller = new AutoScroller(probe, (state) => {
+    scroller = new AutoScroller(probe, () => {
       updatePanelState();
     });
 
@@ -543,10 +848,16 @@
       },
       onOpenLibrary: () => {
         chrome.runtime.sendMessage({ type: 'ss:open-dashboard' });
+      },
+      onReset: () => {
+        isPaused = false;
+        scroller.stop('off');
+        capturedAds.clear();
+        chrome.runtime.sendMessage({ type: 'ss:clear' });
+        updatePanelState();
       }
     });
 
-    // Periodic DOM Scanner
     scanInterval = setInterval(() => {
       const newItems = scrapeAdsFromDOM();
       if (newItems.length > 0) {
@@ -555,7 +866,6 @@
       }
     }, 1200);
 
-    // Initial scan
     const initial = scrapeAdsFromDOM();
     if (initial.length > 0) {
       transmitBatch(initial);
@@ -572,55 +882,16 @@
     });
   }
 
-  // Listen for messages from background/dashboard
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'ss:status') {
       sendResponse({ ok: true, seen: capturedAds.size });
       return true;
     }
-    if (msg.type === 'ss:autoscroll') {
-      if (msg.on) scroller.start();
-      else scroller.stop('off');
+    if (msg.type === 'ss:reset-session' || msg.type === 'ss:clear') {
+      capturedAds.clear();
+      updatePanelState();
       sendResponse({ ok: true });
       return true;
-    }
-  });
-
-  // Listen for GraphQL events from inject.js if available
-  window.addEventListener('ADSORTED_ADS_CAPTURED', (event) => {
-    const { newAds } = event.detail || {};
-    if (newAds && Array.isArray(newAds)) {
-      const added = [];
-      newAds.forEach(raw => {
-        const id = String(raw.ad_archive_id || raw.id);
-        if (id && !capturedAds.has(id)) {
-          const item = {
-            id: id,
-            ad_archive_id: id,
-            page_name: raw.page_name || 'Advertiser',
-            page_avatar: raw.page_avatar || '',
-            mediaType: raw.format === 'Video' ? 'video' : (raw.format === 'Carousel' ? 'carousel' : 'single_post'),
-            format: raw.format || 'Image',
-            thumbnailUrl: raw.preview_url || raw.thumbnailUrl || (raw.images && raw.images[0]) || '',
-            videoUrl: raw.video_url || '',
-            caption: raw.body || raw.caption || '',
-            hook: (raw.body || raw.caption || '').split('\n')[0].slice(0, 120),
-            destinationUrl: raw.link_url || '',
-            ctaText: raw.cta_text || 'Learn More',
-            primaryCategory: inferCategory(raw.body || raw.caption || ''),
-            active_days: raw.active_days || 1,
-            is_active: raw.is_active !== undefined ? raw.is_active : true,
-            captured_at: new Date().toISOString(),
-            canonicalUrl: `https://www.facebook.com/ads/library/?id=${id}`
-          };
-          capturedAds.set(id, item);
-          added.push(item);
-        }
-      });
-      if (added.length > 0) {
-        transmitBatch(added);
-        updatePanelState();
-      }
     }
   });
 

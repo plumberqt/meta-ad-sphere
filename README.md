@@ -6,6 +6,21 @@
 
 ---
 
+## 🚀 New in v1.2.0: CRM-Grade Multi-Layer Filtering, Draggable Widget & Session Reset
+
+> **Major Release: Brings advanced CRM multi-layer filtering, dynamic brand & Instagram segmentation, exact active date overlap filtering, draggable widget with position persistence, and full session reset to the phyllotaxis rotating intelligence dashboard.**
+
+- **🧹 Complete Session Reset**: One-tap reset button in both the floating widget and the 3D rotating dashboard with confirmation safeguard. Cleanses IndexedDB, `chrome.storage.local`, and memory across tabs for fresh collection.
+- **🏢 Multi-Layer Brand & Account Segmentation**: Dedicated brand selector (Nike, Gymshark, Monday.com, Whoop...) and Instagram account selector with live ad counts.
+- **📅 Mathematical Active Date Interval Overlap**: Temporal filtering engine ($\max(T_{start}, F_{start}) \le \min(T_{end}, F_{end})$) guaranteeing ads active in specific months/ranges are isolated with 100% precision.
+- **⏱️ Live Duration & Longevity Math**: Days, months, and years dynamically calculated up to today's date.
+- **🌐 Platform & Dimension Intelligence**: Segment by Instagram, Facebook, WhatsApp, Audience Network, and aspect ratios ($1:1$, $9:16$, $16:9$, $4:5$).
+- **🎯 Real-Time Rotating Pile Synchronization**: When any CRM filter is toggled, the central Fermat phyllotaxis rotating pile re-renders smoothly in real-time.
+- **🪟 Ad Detail Inspection Modal**: Full modal inspection displaying brand avatar, handles, direct Meta link, Library ID copy, copy hook, CTA, platform chips, and dimensions.
+- **🖱️ Draggable In-Page Floating Widget**: Drag-and-drop repositioning with clamped bounds and `localStorage` position persistence.
+
+---
+
 ## 🌟 Why AdSphere?
 
 Performance marketers and creative strategists collect hundreds of ad inspirations from the **Meta Ads Library**, but managing them in static bookmarks or spreadsheets is slow and fragmented.

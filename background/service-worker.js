@@ -29,8 +29,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
     }
 
-    case 'ss:items': {
-      const items = message.items || [];
+    case 'ss:items':
+    case 'SAVE_ADS_BATCH': {
+      const items = message.items || message.ads || [];
       if (!Array.isArray(items) || items.length === 0) {
         sendResponse({ ok: true, added: 0 });
         return true;
@@ -48,7 +49,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               existing[id] = item;
               addedCount++;
             } else {
-              // Update details if newer
               existing[id] = { ...existing[id], ...item };
               updatedCount++;
             }
@@ -75,15 +75,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'GET_STORED_ADS': {
       chrome.storage.local.get(['ad_library_items'], (res) => {
         const itemsMap = res.ad_library_items || {};
-        sendResponse({ ok: true, items: Object.values(itemsMap) });
+        sendResponse({ ok: true, items: Object.values(itemsMap), ads: Object.values(itemsMap) });
       });
       return true;
     }
 
+    // Complete Session & Storage Reset
     case 'ss:clear':
     case 'CLEAR_STORED_ADS': {
       chrome.storage.local.remove(['ad_library_items'], () => {
         sendResponse({ ok: true });
+
+        // Broadcast reset to all tabs
+        chrome.tabs.query({}, (tabs) => {
+          tabs.forEach(t => {
+            if (t.id) {
+              chrome.tabs.sendMessage(t.id, { type: 'ss:reset-session' }).catch(() => {});
+            }
+          });
+        });
+
         chrome.runtime.sendMessage({
           type: 'ss:library-updated',
           added: 0,
