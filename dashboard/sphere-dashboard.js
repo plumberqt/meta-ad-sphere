@@ -1219,7 +1219,7 @@
           mediaBox.innerHTML = `
             <div style="position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; padding: 10px;">
               <div style="position: relative; max-width: 100%; max-height: 360px; border-radius: 10px; overflow: hidden;">
-                <img src="${cardImg}" style="max-width: 100%; max-height: 360px; object-fit: contain; border-radius: 10px;" onerror="this.src='../icons/icon-48.png'">
+                <img src="${cardImg}" style="max-width: 100%; max-height: 360px; object-fit: contain; border-radius: 10px;">
                 <span style="position: absolute; bottom: 8px; right: 8px; background: rgba(0,0,0,0.75); color: #fff; font-size: 11px; padding: 2px 7px; border-radius: 4px;">
                   Card ${currentCardIdx + 1} of ${ad.cards.length}
                 </span>
@@ -1232,6 +1232,9 @@
             </div>
           `;
 
+          const cImg = mediaBox.querySelector('img');
+          if (cImg) cImg.addEventListener('error', () => { cImg.src = '../icons/icon-48.png'; }, { once: true });
+
           const pBtn = document.getElementById('sphere-prev-card');
           const nBtn = document.getElementById('sphere-next-card');
           if (pBtn) pBtn.onclick = () => { if (currentCardIdx > 0) { currentCardIdx--; renderCarousel(); } };
@@ -1239,7 +1242,9 @@
         };
         renderCarousel();
       } else if (ad.thumbnailUrl || ad.preview_url) {
-        mediaBox.innerHTML = `<img src="${ad.thumbnailUrl || ad.preview_url}" style="max-width:100%; max-height:360px; object-fit:contain; border-radius:10px;" onerror="this.src='../icons/icon-48.png'">`;
+        mediaBox.innerHTML = `<img src="${ad.thumbnailUrl || ad.preview_url}" style="max-width:100%; max-height:360px; object-fit:contain; border-radius:10px;">`;
+        const mImg = mediaBox.querySelector('img');
+        if (mImg) mImg.addEventListener('error', () => { mImg.src = '../icons/icon-48.png'; }, { once: true });
       } else {
         mediaBox.innerHTML = `<div style="padding: 40px; color:#a9a79d;">No visual asset available</div>`;
       }
@@ -1342,7 +1347,7 @@
                   <div class="ad-card" style="background: #23241f; border: 1px solid #3d3e38; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; cursor: pointer;" data-open-detail="${ad.id}">
                     <div style="display: flex; justify-content: space-between; align-items: center;">
                       <div style="display: flex; align-items: center; gap: 8px;">
-                        <img src="${ad.page_avatar || '../icons/icon-32.png'}" style="width: 28px; height: 28px; border-radius: 50%; object-fit: cover;" onerror="this.src='../icons/icon-32.png'">
+                        <img src="${ad.page_avatar || '../icons/icon-32.png'}" style="width: 28px; height: 28px; border-radius: 50%; object-fit: cover;">
                         <div>
                           <span style="font-weight: 600; font-size: 13px; color: #f1efe8; display: block;">${ad.page_name || 'Advertiser'}</span>
                           <span style="font-size: 11px; color: #a9a79d;">${ad.instagram_actor || ''}</span>
@@ -1366,7 +1371,7 @@
                       ${ad.caption || 'No copy extracted'}
                     </p>
 
-                    <div style="margin-top: auto; display: flex; gap: 6px;" onclick="event.stopPropagation();">
+                    <div style="margin-top: auto; display: flex; gap: 6px;" class="card-footer-actions">
                       <a href="${ad.canonicalUrl}" target="_blank" class="btn btn-sm" style="flex: 1; text-align: center; text-decoration: none; font-size: 11px;">
                         Meta Library ↗
                       </a>
@@ -1380,6 +1385,15 @@
             </div>
           </div>
         `;
+
+        overlay.querySelectorAll('.card-footer-actions').forEach(row => {
+          row.addEventListener('click', (e) => e.stopPropagation());
+        });
+        overlay.querySelectorAll('img').forEach(img => {
+          img.addEventListener('error', () => {
+            img.src = '../icons/icon-32.png';
+          }, { once: true });
+        });
 
         $('lib-close-btn')?.addEventListener('click', () => this.closeLibrary());
         $('lib-q')?.addEventListener('input', (e) => {
