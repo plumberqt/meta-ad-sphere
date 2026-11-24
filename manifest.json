@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "AdSphere — Meta Ads Intelligent Sorter",
   "short_name": "AdSphere",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "You tracked it for a reason. Organise your Meta Ads Library swipe file into a private, local intelligence dashboard with phyllotaxis pile rotation, Bezier sorting physics, and multi-sheet Excel export.",
   "icons": {
     "16": "icons/icon-16.png",

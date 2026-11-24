@@ -1,7 +1,8 @@
 // AdSphere - In-Page Content Script & Comprehensive Metadata Extractor
 // Features: Draggable Shadow DOM <saved-sorted-panel> with Session Reset,
-// Language-Agnostic Extraction of Brand, Instagram Account, Facebook Page,
-// Dimensions (Width x Height), Aspect Ratio, Delivery Platforms, Versions, and Active Dates.
+// Dual Sniffer Listener (GraphQL + DOM), Language-Agnostic Extraction of Brand,
+// Instagram Handle, Real Creative Media (Video, High-Res Image, Carousel),
+// Primary Ad Copy, Headline, Link Preview, Dimensions, Platforms, and Longevity.
 
 (function () {
   'use strict';
@@ -160,7 +161,6 @@
     .confirm-btns { display: flex; gap: 8px; }
   `;
 
-  // Draggable Shadow DOM Floating Widget with Reset Functionality
   class SavedSortedPanel {
     constructor(handlers) {
       this.handlers = handlers;
@@ -188,7 +188,7 @@
               <button class="b" data-a="auto" type="button">Auto-scroll</button>
               <button class="b" data-a="pause" type="button">Pause</button>
               <button class="b p" data-a="finish" type="button">Finish &amp; sort</button>
-              <button class="b" data-a="open" type="button">Open library</button>
+              <button class="b" data-a="open" type="button">Dashboard</button>
             </div>
           </div>
           <div class="confirm-overlay" id="confirm-box" style="display: none;">
@@ -290,7 +290,7 @@
         if (action === 'pause') this.handlers.onPauseResume();
         if (action === 'auto') this.handlers.onAutoScroll();
         if (action === 'finish') this.handlers.onFinish();
-        if (action === 'open') this.handlers.onOpenLibrary();
+        if (action === 'open') this.handlers.onOpenDashboard();
       });
 
       this.root.getElementById('btn-cancel-reset').addEventListener('click', () => {
@@ -306,7 +306,7 @@
     update(state) {
       const q = (sel) => this.root.querySelector(sel);
       const isP = state.state === 'paused';
-      
+
       const dot = q('.dot');
       if (dot) dot.classList.toggle('paused', isP);
 
@@ -341,7 +341,6 @@
     }
   }
 
-  // Smooth natural human-like auto-scroller matching IG sorted's Class U
   class AutoScroller {
     constructor(probe, onChange) {
       this.probe = probe;
@@ -395,12 +394,12 @@
       this.lastHeight = scrollHeight;
       this.lastSeen = seenCount;
 
-      if (this.idleRounds >= 5) {
+      if (this.idleRounds >= 6) {
         return this.stop('ended');
       }
 
       if (isNearBottom) {
-        window.scrollBy({ top: 180, behavior: 'smooth' });
+        window.scrollBy({ top: 200, behavior: 'smooth' });
       } else {
         const step = Math.round(viewportHeight * (0.55 + Math.random() * 0.3));
         window.scrollBy({ top: step, behavior: 'smooth' });
@@ -416,7 +415,6 @@
     }
   }
 
-  // Calculate Running Duration Breakdown (Days, Months, Years)
   function parseDuration(startStr, endStr, isActive) {
     let startMs = Date.parse(startStr);
     if (!startMs || isNaN(startMs)) {
@@ -467,64 +465,147 @@
     };
   }
 
-  // 100% Multi-Language Agnostic Extraction Engine
+  function handleIncomingAds(ads) {
+    if (!ads || !Array.isArray(ads)) return;
+    const newItems = [];
+
+    ads.forEach(ad => {
+      if (!ad || !ad.ad_archive_id) return;
+      const id = String(ad.ad_archive_id);
+
+      const existing = capturedAds.get(id);
+      if (existing) {
+        const merged = { ...existing, ...ad };
+        if (ad.thumbnailUrl) merged.thumbnailUrl = ad.thumbnailUrl;
+        if (ad.videoUrl) merged.videoUrl = ad.videoUrl;
+        if (ad.body && ad.body.length > (existing.body || '').length) merged.body = ad.body;
+        if (ad.headline && !existing.headline) merged.headline = ad.headline;
+        capturedAds.set(id, merged);
+      } else {
+        const durationInfo = parseDuration(ad.start_date, ad.end_date, ad.is_active);
+        const enriched = {
+          ...ad,
+          id: id,
+          dimensions: ad.dimensions || { width: 1080, height: 1080 },
+          dimension_str: ad.dimension_str || '1080x1080',
+          aspect_ratio: ad.aspect_ratio || '1:1',
+          aspect_label: ad.aspect_label || '1:1 Square (Feed)',
+          primaryCategory: inferCategory((ad.page_name || '') + ' ' + (ad.body || '') + ' ' + (ad.headline || '')),
+          ...durationInfo
+        };
+        capturedAds.set(id, enriched);
+        newItems.push(enriched);
+      }
+    });
+
+    if (newItems.length > 0) {
+      transmitBatch(newItems);
+      updatePanelState();
+    }
+  }
+
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'ADSORTED_ADS_CAPTURED' && e.data.newAds) {
+      handleIncomingAds(e.data.newAds);
+    }
+  });
+
+  window.addEventListener('ADSORTED_ADS_CAPTURED', (e) => {
+    if (e.detail && e.detail.newAds) {
+      handleIncomingAds(e.detail.newAds);
+    }
+  });
+
   function scrapeAdsFromDOM() {
     if (isPaused) return [];
 
     const newAds = [];
-    const idLinks = Array.from(document.querySelectorAll('a[href*="id="]'));
-    const candidateNodes = new Set();
+    const candidateNodes = new Map();
 
+    const idLinks = Array.from(document.querySelectorAll('a[href*="id="]'));
     idLinks.forEach(link => {
       const href = link.getAttribute('href') || '';
       const match = href.match(/[?&]id=(\d{10,20})/);
       if (match && match[1]) {
-        candidateNodes.add({ id: match[1], linkEl: link });
+        candidateNodes.set(match[1], link);
       }
     });
 
     if (candidateNodes.size === 0) {
-      const allLeaves = document.querySelectorAll('span, div, p');
+      const allLeaves = document.querySelectorAll('span, div, p, strong');
       for (let i = 0; i < allLeaves.length; i++) {
         const el = allLeaves[i];
         if (el.children.length === 0 && el.textContent) {
           const m = el.textContent.match(/\b(\d{15,18})\b/);
           if (m && m[1]) {
-            candidateNodes.add({ id: m[1], linkEl: el });
-            if (candidateNodes.size > 200) break;
+            candidateNodes.set(m[1], el);
+            if (candidateNodes.size > 150) break;
           }
         }
       }
     }
 
-    candidateNodes.forEach(({ id, linkEl }) => {
-      if (capturedAds.has(id)) return;
-
+    candidateNodes.forEach((linkEl, id) => {
       let card = linkEl;
-      for (let depth = 0; card && depth < 8; depth++) {
+      let bestCard = null;
+
+      for (let depth = 0; card && depth < 10; depth++) {
         card = card.parentElement;
         if (!card) break;
-        const hasMedia = card.querySelector('img, video');
-        const hasMultipleText = card.querySelectorAll('span, div').length > 5;
-        if (hasMedia && hasMultipleText && card.offsetHeight > 180) {
-          break;
+
+        const hasMedia = card.querySelector('img, video, [role="img"]');
+        const hasText = card.querySelectorAll('span, div, p').length > 6;
+        const rect = card.getBoundingClientRect();
+
+        if (hasMedia && hasText && rect.height > 250 && rect.width > 200) {
+          bestCard = card;
+          if (card.parentElement && (card.parentElement.children.length > 1)) {
+            break;
+          }
         }
       }
 
-      if (!card) return;
+      const targetCard = bestCard || card;
+      if (!targetCard) return;
 
-      const adData = extractDataFromCard(id, card);
+      const adData = extractDataFromCard(id, targetCard);
       if (adData) {
-        capturedAds.set(id, adData);
-        newAds.push(adData);
-        annotateCard(card, adData);
+        const existing = capturedAds.get(id);
+        if (!existing) {
+          capturedAds.set(id, adData);
+          newAds.push(adData);
+          annotateCard(targetCard, adData);
+        } else {
+          let updated = false;
+          if ((!existing.thumbnailUrl || existing.thumbnailUrl === existing.page_avatar) && adData.thumbnailUrl && adData.thumbnailUrl !== adData.page_avatar) {
+            existing.thumbnailUrl = adData.thumbnailUrl;
+            existing.preview_url = adData.thumbnailUrl;
+            updated = true;
+          }
+          if (!existing.videoUrl && adData.videoUrl) {
+            existing.videoUrl = adData.videoUrl;
+            existing.format = 'Video';
+            updated = true;
+          }
+          if ((!existing.body || existing.body.length < 15) && adData.body) {
+            existing.body = adData.body;
+            existing.caption = adData.body;
+            updated = true;
+          }
+          if (!existing.headline && adData.headline) {
+            existing.headline = adData.headline;
+            updated = true;
+          }
+          if (updated) {
+            capturedAds.set(id, existing);
+          }
+        }
       }
     });
 
     return newAds;
   }
 
-  // Extract structured data from card DOM
   function extractDataFromCard(id, card) {
     let pageName = 'Advertiser';
     let pageAvatar = '';
@@ -537,7 +618,7 @@
                      card.querySelector('strong, h3, h4, span[dir="auto"]');
     if (pageLink) {
       const rawText = pageLink.textContent.trim().split('\n')[0];
-      if (rawText) pageName = rawText.slice(0, 80);
+      if (rawText && rawText.length < 90) pageName = rawText;
       if (pageLink.href) {
         facebookPageUrl = pageLink.href;
         const idM = pageLink.href.match(/facebook\.com\/([^\/?&]+)/);
@@ -545,7 +626,6 @@
       }
     }
 
-    // Instagram Handle
     const igLink = card.querySelector('a[href*="instagram.com/"]');
     if (igLink) {
       const igM = igLink.href.match(/instagram\.com\/([^\/?&]+)/);
@@ -557,25 +637,27 @@
       }
     }
 
-    const avatarImg = card.querySelector('img[alt*="' + pageName + '"]') ||
-                      card.querySelector('img[shape="circle"], [style*="border-radius: 50%"] img') ||
-                      card.querySelector('img');
-    if (avatarImg) {
-      pageAvatar = avatarImg.currentSrc || avatarImg.src || '';
+    const headerAvatar = card.querySelector('img[shape="circle"], [style*="border-radius: 50%"] img, [style*="border-radius:50%"] img, img[alt*="' + pageName + '"]');
+    if (headerAvatar) {
+      pageAvatar = headerAvatar.currentSrc || headerAvatar.src || '';
     }
 
-    const videoEl = card.querySelector('video');
     const allImages = Array.from(card.querySelectorAll('img')).filter(img => {
       const src = img.currentSrc || img.src || '';
-      return src.includes('fbcdn') || src.includes('scontent') || src.includes('cdninstagram');
+      const isFbMedia = src.includes('fbcdn') || src.includes('scontent') || src.includes('cdninstagram') || src.startsWith('http');
+      const isAvatar = (src === pageAvatar) || (img.clientWidth > 0 && img.clientWidth <= 60 && img.clientHeight <= 60);
+      return isFbMedia && !isAvatar;
     });
+
+    const videoEl = card.querySelector('video');
+    const hasPlayBtn = card.querySelector('[aria-label*="play" i], [aria-label*="reproduce" i], [aria-label*="video" i], svg polygon, [role="button"][style*="play" i]');
 
     let format = 'Image';
     let mediaType = 'single_post';
     let thumbnailUrl = '';
     let videoUrl = '';
-    let width = 0;
-    let height = 0;
+    let width = 1080;
+    let height = 1080;
 
     if (videoEl) {
       format = 'Video';
@@ -584,9 +666,12 @@
       thumbnailUrl = videoEl.poster || '';
       width = videoEl.videoWidth || videoEl.clientWidth || 1080;
       height = videoEl.videoHeight || videoEl.clientHeight || 1080;
+    } else if (hasPlayBtn) {
+      format = 'Video';
+      mediaType = 'video';
     }
 
-    const carouselIndicators = card.querySelectorAll('[aria-label*="next" i], [aria-label*="slide" i], [role="tablist"], [aria-roledescription="slide" i]');
+    const carouselIndicators = card.querySelectorAll('[aria-label*="next" i], [aria-label*="slide" i], [role="tablist"], [aria-roledescription="slide" i], [aria-label*="carousel" i]');
     const isCarousel = carouselIndicators.length > 0 || allImages.length >= 2;
     if (isCarousel) {
       format = 'Carousel';
@@ -594,17 +679,23 @@
     }
 
     if (!thumbnailUrl && allImages.length > 0) {
-      const primaryImg = allImages[0];
-      thumbnailUrl = primaryImg.currentSrc || primaryImg.src || '';
-      width = primaryImg.naturalWidth || primaryImg.clientWidth || 1080;
-      height = primaryImg.naturalHeight || primaryImg.clientHeight || 1080;
+      const sortedImages = allImages.sort((a, b) => {
+        const areaA = (a.naturalWidth || a.clientWidth || 0) * (a.naturalHeight || a.clientHeight || 0);
+        const areaB = (b.naturalWidth || b.clientWidth || 0) * (b.naturalHeight || b.clientHeight || 0);
+        return areaB - areaA;
+      });
+
+      const bestImg = sortedImages[0];
+      thumbnailUrl = bestImg.currentSrc || bestImg.src || '';
+      width = bestImg.naturalWidth || bestImg.clientWidth || 1080;
+      height = bestImg.naturalHeight || bestImg.clientHeight || 1080;
     }
 
-    if (width === 0 || height === 0) {
-      width = 1080;
-      height = 1080;
+    if (thumbnailUrl && thumbnailUrl === pageAvatar) {
+      thumbnailUrl = allImages.find(img => (img.currentSrc || img.src) !== pageAvatar)?.src || '';
     }
 
+    if (width === 0 || height === 0) { width = 1080; height = 1080; }
     const ratioVal = width / height;
     let aspectRatio = '1:1';
     let aspectLabel = '1:1 Square (Feed)';
@@ -623,6 +714,51 @@
     } else {
       aspectRatio = `${width}:${height}`;
       aspectLabel = `${Math.round(ratioVal * 100) / 100}:1 Custom`;
+    }
+
+    let bodyText = '';
+    const textNodes = Array.from(card.querySelectorAll('div[dir="auto"], span[dir="auto"], p'))
+      .map(el => el.textContent.trim())
+      .filter(t => {
+        if (!t || t.length < 15) return false;
+        if (/^(Library ID|Started running on|Active|Inactive|See ad details|About the advertiser|Multiple versions|Sponsored)/i.test(t)) return false;
+        if (t === pageName) return false;
+        return true;
+      });
+
+    if (textNodes.length > 0) {
+      textNodes.sort((a, b) => b.length - a.length);
+      bodyText = textNodes[0];
+    }
+
+    let headline = '';
+    let caption = '';
+    const boldTexts = Array.from(card.querySelectorAll('strong[dir="auto"], h4[dir="auto"], [style*="font-weight: 600"], [style*="font-weight: 700"], [style*="font-weight: bold"], div[class*="x1iorvi4"]'));
+    for (const bEl of boldTexts) {
+      const txt = bEl.textContent.trim();
+      if (txt && txt !== pageName && txt !== bodyText && txt.length > 5 && txt.length < 120 && !/^(Library ID|Started|Active)/i.test(txt)) {
+        headline = txt;
+        break;
+      }
+    }
+
+    if (!headline && bodyText) {
+      headline = bodyText.split('\n')[0].slice(0, 90);
+    }
+
+    let destinationUrl = '';
+    const outLink = card.querySelector('a[href*="l.facebook.com/l.php?u="]');
+    if (outLink) {
+      try {
+        const uParam = new URL(outLink.href).searchParams.get('u');
+        if (uParam) destinationUrl = decodeURIComponent(uParam);
+      } catch (e) {}
+    }
+
+    let ctaText = 'Learn More';
+    const ctaBtn = card.querySelector('[role="button"], a[role="button"], button');
+    if (ctaBtn && ctaBtn.textContent.trim().length > 1 && ctaBtn.textContent.trim().length < 30) {
+      ctaText = ctaBtn.textContent.trim();
     }
 
     const platforms = new Set();
@@ -649,50 +785,8 @@
       platforms.add('instagram');
     }
 
-    let caption = '';
-    const textBlocks = Array.from(card.querySelectorAll('div[dir="auto"], span[dir="auto"], p'))
-      .map(el => el.textContent.trim())
-      .filter(t => t.length > 20 && !t.includes(pageName));
-
-    if (textBlocks.length > 0) {
-      textBlocks.sort((a, b) => b.length - a.length);
-      caption = textBlocks[0];
-    }
-
-    let headline = '';
-    const headlineEl = card.querySelector('strong[dir="auto"], h4[dir="auto"]');
-    if (headlineEl) headline = headlineEl.textContent.trim();
-    if (!headline && caption) {
-      headline = caption.split('\n')[0].slice(0, 90);
-    }
-
-    let destinationUrl = '';
-    const outLink = card.querySelector('a[href*="l.facebook.com/l.php?u="]');
-    if (outLink) {
-      try {
-        const uParam = new URL(outLink.href).searchParams.get('u');
-        if (uParam) destinationUrl = decodeURIComponent(uParam);
-      } catch (e) {}
-    }
-
-    let ctaText = 'Learn More';
-    const ctaBtn = card.querySelector('[role="button"], a[role="button"], button');
-    if (ctaBtn && ctaBtn.textContent.trim().length < 30) {
-      ctaText = ctaBtn.textContent.trim();
-    }
-
-    let hasMultipleVersions = false;
-    let versionCount = 1;
-    const versionMatch = card.textContent.match(/(\d+)\s+versions?|multiple versions|varias versiones|plusieurs versions/i);
-    if (versionMatch) {
-      hasMultipleVersions = true;
-      versionCount = versionMatch[1] ? parseInt(versionMatch[1], 10) : 2;
-      if (format === 'Image') format = 'DCO';
-    }
-
     let startDate = new Date().toISOString();
     let isActive = true;
-
     const dateMatch = card.textContent.match(/(?:Started running on|En circulation depuis le|Inizio pubblicazione|Seit|Iniciou em|सक्रिय होने की तिथि:?)\s*([A-Za-z0-9, ]{6,30})/i) ||
                       card.textContent.match(/\b(202[0-9]-[0-1][0-9]-[0-3][0-9])\b/) ||
                       card.textContent.match(/\b([0-3]?[0-9]\s+[A-Za-z]{3,9},?\s+202[0-9])\b/);
@@ -704,7 +798,7 @@
     }
 
     const durationInfo = parseDuration(startDate, null, isActive);
-    const primaryCategory = inferCategory(pageName + ' ' + caption);
+    const primaryCategory = inferCategory(pageName + ' ' + bodyText + ' ' + headline);
 
     return {
       ad_archive_id: String(id),
@@ -712,6 +806,7 @@
       page_name: pageName,
       page_id: pageId,
       page_avatar: pageAvatar,
+      page_profile_picture_url: pageAvatar,
       instagram_actor: instagramActor,
       facebook_page_url: facebookPageUrl,
       format: format,
@@ -721,15 +816,14 @@
       aspect_ratio: aspectRatio,
       aspect_label: aspectLabel,
       platforms: Array.from(platforms),
-      has_multiple_versions: hasMultipleVersions,
-      version_count: versionCount,
+      publisher_platforms: Array.from(platforms),
       thumbnailUrl: thumbnailUrl,
       preview_url: thumbnailUrl,
       videoUrl: videoUrl,
       headline: headline,
-      body: caption,
-      caption: caption,
-      hook: caption.split('\n')[0].slice(0, 120),
+      body: bodyText,
+      caption: caption || destinationUrl,
+      hook: bodyText.split('\n')[0].slice(0, 120) || headline,
       link_url: destinationUrl,
       destinationUrl: destinationUrl,
       cta_text: ctaText,
@@ -745,7 +839,6 @@
 
   function inferCategory(text) {
     const t = (text || '').toLowerCase();
-
     if (/shop|discount|order|store|free shipping|sale|buy|off|save|price|cart|d2c|ecommerce|deal/i.test(t)) {
       return 'ecommerce';
     }
@@ -761,24 +854,20 @@
     if (/health|fitness|supplement|wellness|workout|gym|diet|skin|weight|nutrition|doctor|clinic/i.test(t)) {
       return 'health_wellness';
     }
-    if (/clothing|fashion|wear|outfit|jewelry|shoes|dress|beauty|cosmetics|apparel/i.test(t)) {
+    if (/fashion|clothing|shoes|apparel|wear|luxury|dress|jewelry|watch|sneaker|style/i.test(t)) {
       return 'fashion_beauty';
     }
-    if (/course|coach|learn|webinar|masterclass|training|mentor|student|class|academy/i.test(t)) {
-      return 'info_coaching';
+    if (/food|drink|coffee|snack|recipe|restaurant|beverage|meal|taste|kitchen/i.test(t)) {
+      return 'food_beverage';
     }
-    if (/review|unboxing|tested|honest|creator|routine|my favorite|i tried/i.test(t)) {
-      return 'ugc_testimonials';
+    if (/course|learn|training|class|masterclass|coaching|student|education|webinar/i.test(t)) {
+      return 'education_coaching';
     }
-    if (/limited time|hurry|today only|last chance|ending soon|flash sale/i.test(t)) {
-      return 'promo_urgency';
-    }
-
-    return 'keep_reference';
+    return 'ecommerce';
   }
 
   function annotateCard(card, ad) {
-    if (!card || card.querySelector('.adsphere-badge')) return;
+    if (!card || card.querySelector('.adsorted-badge, .adsphere-badge')) return;
     card.style.position = 'relative';
 
     const badge = document.createElement('div');
@@ -802,13 +891,17 @@
       gap: 5px;
     `;
     const icon = ad.format === 'Video' ? '▶' : (ad.format === 'Carousel' ? '❐' : '▢');
-    badge.innerHTML = `<span>🌍 ${ad.page_name.slice(0, 16)}</span><span style="opacity:0.6;">•</span><span>${icon} ${ad.aspect_ratio}</span><span style="color:#6fbf8e;">${ad.duration_short}</span>`;
+    badge.innerHTML = `<span>⚡ ${ad.page_name.slice(0, 16)}</span><span style="opacity:0.6;">•</span><span>${icon} ${ad.aspect_ratio}</span><span style="color:#6fbf8e;">${ad.duration_short}</span>`;
     card.appendChild(badge);
   }
 
   function transmitBatch(items) {
     if (!items || items.length === 0) return;
     try {
+      chrome.runtime.sendMessage({
+        type: 'SAVE_ADS_BATCH',
+        ads: items
+      }).catch(() => {});
       chrome.runtime.sendMessage({
         type: 'ss:items',
         items: items,
@@ -844,15 +937,16 @@
       },
       onFinish: () => {
         scroller.stop('off');
-        chrome.runtime.sendMessage({ type: 'ss:open-dashboard' });
+        chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD' });
       },
-      onOpenLibrary: () => {
-        chrome.runtime.sendMessage({ type: 'ss:open-dashboard' });
+      onOpenDashboard: () => {
+        chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD' });
       },
       onReset: () => {
         isPaused = false;
         scroller.stop('off');
         capturedAds.clear();
+        chrome.runtime.sendMessage({ type: 'CLEAR_STORED_ADS' });
         chrome.runtime.sendMessage({ type: 'ss:clear' });
         updatePanelState();
       }
@@ -887,7 +981,7 @@
       sendResponse({ ok: true, seen: capturedAds.size });
       return true;
     }
-    if (msg.type === 'ss:reset-session' || msg.type === 'ss:clear') {
+    if (msg.type === 'ss:reset-session' || msg.type === 'CLEAR_STORED_ADS') {
       capturedAds.clear();
       updatePanelState();
       sendResponse({ ok: true });

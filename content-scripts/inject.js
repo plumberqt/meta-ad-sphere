@@ -1,6 +1,6 @@
-// AdSorted - MAIN World GraphQL & State Sniffer
+// AdSorted & AdSphere - MAIN World Universal GraphQL & State Sniffer
 // Injected into the true page execution context to intercept Meta's internal /api/graphql/ traffic
-// and extract raw structured ad objects directly from memory.
+// and extract raw structured ad objects directly from memory with 100% media & copy fidelity.
 
 (function () {
   'use strict';
@@ -11,23 +11,36 @@
   const capturedAds = new Map();
 
   function normalizeAdObject(raw) {
-    if (!raw || !raw.ad_archive_id) return null;
+    if (!raw) return null;
+    const adArchiveId = raw.ad_archive_id || raw.adArchiveID || raw.id;
+    if (!adArchiveId) return null;
+
     const snap = raw.snapshot || {};
 
-    const startDate = raw.startDate ? Number(raw.startDate) : null;
-    let endDate = raw.endDate ? Number(raw.endDate) : null;
-    const isActive = raw.isActive !== undefined ? Boolean(raw.isActive) : true;
+    // 1. Brand & Avatar Identity
+    const pageName = String(raw.page_name || snap.page_name || 'Advertiser');
+    const pageId = String(raw.page_id || snap.page_id || '');
+    const pageAvatar = snap.page_profile_picture_url || raw.page_profile_picture_url || '';
+    const igActor = snap.instagram_actor || snap.instagram_profile_uri || raw.instagram_actor || '';
 
-    if (!endDate && isActive) {
-      endDate = Math.floor(Date.now() / 1000);
+    // 2. Dates & Longevity
+    const startDateNum = raw.startDate ? Number(raw.startDate) : (snap.start_date ? Number(snap.start_date) : null);
+    let endDateNum = raw.endDate ? Number(raw.endDate) : (snap.end_date ? Number(snap.end_date) : null);
+    const isActive = raw.isActive !== undefined ? Boolean(raw.isActive) : (snap.is_active !== undefined ? Boolean(snap.is_active) : true);
+
+    if (!endDateNum && isActive) {
+      endDateNum = Math.floor(Date.now() / 1000);
     }
 
     let activeDays = 1;
-    if (startDate && endDate) {
-      activeDays = Math.max(1, Math.floor((endDate - startDate) / 86400));
+    if (startDateNum && endDateNum) {
+      activeDays = Math.max(1, Math.floor((endDateNum - startDateNum) / 86400));
     }
 
-    // Extract videos
+    const startDateIso = startDateNum ? new Date(startDateNum * 1000).toISOString() : new Date().toISOString();
+    const endDateIso = endDateNum && !isActive ? new Date(endDateNum * 1000).toISOString() : null;
+
+    // 3. Videos
     const videos = [];
     if (snap.videos && Array.isArray(snap.videos)) {
       snap.videos.forEach(v => {
@@ -43,80 +56,150 @@
       });
     }
 
-    // Extract images
+    // 4. Images (filter out any avatar image from creative list)
     const images = [];
     if (snap.images && Array.isArray(snap.images)) {
       snap.images.forEach(img => {
         const url = img.original_image_url || img.resized_image_url;
-        if (url) images.push(url);
+        if (url && url !== pageAvatar) {
+          images.push(url);
+        }
       });
     }
 
-    // Extract carousel cards
+    // 5. Carousel Cards
     const cards = [];
     if (snap.cards && Array.isArray(snap.cards)) {
       snap.cards.forEach((c, idx) => {
+        const cardImg = c.original_image_url || c.resized_image_url || '';
+        const cardVid = c.video_hd_url || c.video_sd_url || '';
         cards.push({
           index: idx,
           title: c.title || '',
           body: c.body || '',
           link_url: c.link_url || '',
-          image_url: c.original_image_url || c.resized_image_url || '',
-          video_url: c.video_hd_url || c.video_sd_url || ''
+          image_url: cardImg,
+          video_url: cardVid
         });
-        if (c.original_image_url) images.push(c.original_image_url);
-        if (c.video_hd_url || c.video_sd_url) {
+        if (cardImg && cardImg !== pageAvatar) images.push(cardImg);
+        if (cardVid) {
           videos.push({
-            url: c.video_hd_url || c.video_sd_url,
+            url: cardVid,
             hd_url: c.video_hd_url || '',
             sd_url: c.video_sd_url || '',
-            preview_url: c.video_preview_image_url || ''
+            preview_url: c.video_preview_image_url || cardImg
           });
         }
       });
     }
 
-    // Format detection
+    // 6. Format Detection
     let format = 'Image';
+    let mediaType = 'single_post';
     if (cards.length > 1) {
       format = 'Carousel';
+      mediaType = 'carousel';
     } else if (videos.length > 0) {
       format = 'Video';
+      mediaType = 'video';
     } else if (images.length > 0) {
       format = 'Image';
+      mediaType = 'single_post';
     }
 
-    // Primary Text (Body)
-    const bodyText = typeof snap.body === 'string' ? snap.body : (snap.body?.text || '');
-    
-    // Hook: First 3 lines or first 120 chars
+    // 7. Select High-Resolution Thumbnail (NEVER the brand logo)
+    let thumbnailUrl = '';
+    let videoUrl = '';
+
+    if (format === 'Video' && videos.length > 0) {
+      thumbnailUrl = videos[0].preview_url || (images.length > 0 ? images[0] : '');
+      videoUrl = videos[0].hd_url || videos[0].sd_url || videos[0].url || '';
+    } else if (format === 'Carousel' && cards.length > 0) {
+      thumbnailUrl = cards[0].image_url || (images.length > 0 ? images[0] : '');
+      videoUrl = cards[0].video_url || '';
+    } else if (images.length > 0) {
+      thumbnailUrl = images[0];
+    }
+
+    // If still empty, check snap.video_preview_image_url
+    if (!thumbnailUrl && snap.video_preview_image_url) {
+      thumbnailUrl = snap.video_preview_image_url;
+    }
+
+    // 8. Primary Copy (Body), Headline, and Description
+    let bodyText = '';
+    if (typeof snap.body === 'string') {
+      bodyText = snap.body;
+    } else if (snap.body?.text) {
+      bodyText = snap.body.text;
+    } else if (snap.body?.markup?.text) {
+      bodyText = snap.body.markup.text;
+    } else if (cards.length > 0 && cards[0].body) {
+      bodyText = cards[0].body;
+    } else if (raw.ad_creative_body) {
+      bodyText = raw.ad_creative_body;
+    }
+
+    let headline = snap.title || snap.headline || '';
+    if (!headline && cards.length > 0 && cards[0].title) {
+      headline = cards[0].title;
+    }
+
+    let caption = snap.caption || snap.link_description || snap.display_format || '';
+    let linkUrl = snap.link_url || (cards.length > 0 ? cards[0].link_url : '') || raw.destination_url || '';
+    let ctaText = snap.cta_text || snap.cta_type || 'Learn More';
+
+    // Hook: First 3 non-empty lines
     const lines = bodyText.split('\n').filter(l => l.trim().length > 0);
-    const hook = lines.slice(0, 3).join(' ').slice(0, 150);
+    const hook = lines.slice(0, 3).join(' ').slice(0, 150) || headline || pageName;
+
+    // Delivery Platforms
+    const platforms = new Set();
+    const rawPlatforms = raw.publisher_platform || snap.publisher_platform || ['FACEBOOK', 'INSTAGRAM'];
+    if (Array.isArray(rawPlatforms)) {
+      rawPlatforms.forEach(p => platforms.add(String(p).toLowerCase()));
+    } else if (typeof rawPlatforms === 'string') {
+      platforms.add(rawPlatforms.toLowerCase());
+    }
+    if (platforms.size === 0) {
+      platforms.add('facebook');
+      platforms.add('instagram');
+    }
 
     return {
-      ad_archive_id: String(raw.ad_archive_id),
-      page_id: String(raw.page_id || snap.page_id || ''),
-      page_name: String(raw.page_name || snap.page_name || 'Unknown Advertiser'),
-      page_like_count: raw.page_like_count || snap.page_like_count || 0,
-      page_profile_picture_url: snap.page_profile_picture_url || '',
-      start_date: startDate ? new Date(startDate * 1000).toISOString() : null,
-      end_date: raw.endDate ? new Date(raw.endDate * 1000).toISOString() : null,
+      ad_archive_id: String(adArchiveId),
+      id: String(adArchiveId),
+      page_id: pageId,
+      page_name: pageName,
+      page_avatar: pageAvatar,
+      page_profile_picture_url: pageAvatar,
+      instagram_actor: igActor ? (igActor.startsWith('@') ? igActor : `@${igActor}`) : '',
+      facebook_page_url: pageId ? `https://facebook.com/${pageId}` : '',
+      start_date: startDateIso,
+      end_date: endDateIso,
       is_active: isActive,
       active_days: activeDays,
+      duration_short: `${activeDays}d`,
+      duration_formatted: `${activeDays} days`,
       format: format,
-      headline: snap.title || snap.headline || '',
+      mediaType: mediaType,
+      thumbnailUrl: thumbnailUrl,
+      preview_url: thumbnailUrl,
+      videoUrl: videoUrl,
+      headline: headline,
       body: bodyText,
+      caption: caption,
       hook: hook,
-      caption: snap.caption || '',
-      cta_type: snap.cta_type || '',
-      cta_text: snap.cta_text || snap.cta_type || 'Learn More',
-      link_url: snap.link_url || (cards[0]?.link_url) || '',
-      publisher_platforms: raw.publisher_platform || snap.publisher_platform || ['FACEBOOK', 'INSTAGRAM'],
+      cta_text: ctaText,
+      link_url: linkUrl,
+      destinationUrl: linkUrl,
+      platforms: Array.from(platforms),
+      publisher_platforms: Array.from(platforms),
       videos: videos,
       images: Array.from(new Set(images)),
       cards: cards,
-      eu_transparency: raw.eu_transparency || null,
-      captured_at: new Date().toISOString()
+      captured_at: new Date().toISOString(),
+      canonicalUrl: `https://www.facebook.com/ads/library/?id=${adArchiveId}`
     };
   }
 
@@ -132,82 +215,82 @@
     });
 
     if (newAds.length > 0) {
+      // Dispatch both CustomEvent and postMessage so isolated content script never misses it
       window.dispatchEvent(new CustomEvent('ADSORTED_ADS_CAPTURED', {
         detail: {
           newAds: newAds,
           totalCount: capturedAds.size
         }
       }));
+
+      window.postMessage({
+        type: 'ADSORTED_ADS_CAPTURED',
+        newAds: newAds,
+        totalCount: capturedAds.size
+      }, '*');
     }
   }
 
-  // 1. Scan initial embedded HTML script tags for search_results_connection
+  // Recursive search for any objects containing ad_archive_id or collated_results
+  function recursivelyExtractAds(obj, depth = 0) {
+    if (!obj || typeof obj !== 'object' || depth > 10) return;
+
+    if (Array.isArray(obj)) {
+      obj.forEach(item => recursivelyExtractAds(item, depth + 1));
+      return;
+    }
+
+    if (obj.ad_archive_id || obj.adArchiveID) {
+      handleBatch([obj]);
+    }
+
+    if (obj.collated_results && Array.isArray(obj.collated_results)) {
+      handleBatch(obj.collated_results);
+    }
+
+    for (const key in obj) {
+      if (Object.prototype.hasOwnProperty.call(obj, key)) {
+        recursivelyExtractAds(obj[key], depth + 1);
+      }
+    }
+  }
+
+  // 1. Scan embedded script tags for pre-rendered GraphQL payloads
   function scanEmbeddedScriptTags() {
     try {
       const scripts = document.querySelectorAll('script[type="application/json"]');
       scripts.forEach(script => {
         const text = script.textContent;
-        if (text && text.includes('search_results_connection')) {
+        if (text && (text.includes('ad_archive_id') || text.includes('collated_results') || text.includes('search_results_connection'))) {
           try {
             const data = JSON.parse(text);
-            function traverse(obj) {
-              if (!obj || typeof obj !== 'object') return;
-              if (obj.search_results_connection && obj.search_results_connection.edges) {
-                const rawItems = [];
-                obj.search_results_connection.edges.forEach(edge => {
-                  const node = edge?.node;
-                  if (node?.collated_results) {
-                    node.collated_results.forEach(r => rawItems.push(r));
-                  }
-                });
-                handleBatch(rawItems);
-              }
-              for (const k in obj) {
-                if (Object.prototype.hasOwnProperty.call(obj, k)) {
-                  traverse(obj[k]);
-                }
-              }
-            }
-            traverse(data);
+            recursivelyExtractAds(data);
           } catch (e) {}
         }
       });
     } catch (err) {}
   }
 
-  // 2. Intercept XMLHttpRequest for /api/graphql/
+  // 2. Intercept XMLHttpRequest for /api/graphql/ and related endpoints
   const originalXHRSend = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.send = function () {
     this.addEventListener('load', function () {
       try {
-        if (this.responseURL && this.responseURL.includes('/api/graphql/')) {
+        const url = this.responseURL || '';
+        if (url.includes('graphql')) {
           const respText = this.responseText;
           if (!respText) return;
-          const payloads = [];
           try {
-            payloads.push(JSON.parse(respText));
+            const data = JSON.parse(respText);
+            recursivelyExtractAds(data);
           } catch (_) {
             respText.split('\n').forEach(line => {
               const trimmed = line.trim();
               if (trimmed) {
-                try { payloads.push(JSON.parse(trimmed)); } catch (e) {}
+                try { recursivelyExtractAds(JSON.parse(trimmed)); } catch (e) {}
               }
             });
           }
-
-          payloads.forEach(payload => {
-            const edges = payload?.data?.ad_library_main?.search_results_connection?.edges;
-            if (edges && Array.isArray(edges)) {
-              const rawItems = [];
-              edges.forEach(edge => {
-                const node = edge?.node;
-                if (node?.collated_results) {
-                  node.collated_results.forEach(r => rawItems.push(r));
-                }
-              });
-              handleBatch(rawItems);
-            }
-          });
         }
       } catch (err) {}
     });
@@ -220,49 +303,33 @@
     const response = await originalFetch.apply(this, arguments);
     try {
       const url = typeof arguments[0] === 'string' ? arguments[0] : arguments[0]?.url;
-      if (url && url.includes('/api/graphql/')) {
+      if (url && url.includes('graphql')) {
         const clone = response.clone();
         clone.text().then(text => {
           if (!text) return;
-          const payloads = [];
           try {
-            payloads.push(JSON.parse(text));
+            const data = JSON.parse(text);
+            recursivelyExtractAds(data);
           } catch (_) {
             text.split('\n').forEach(line => {
               const trimmed = line.trim();
               if (trimmed) {
-                try { payloads.push(JSON.parse(trimmed)); } catch (e) {}
+                try { recursivelyExtractAds(JSON.parse(trimmed)); } catch (e) {}
               }
             });
           }
-
-          payloads.forEach(payload => {
-            const edges = payload?.data?.ad_library_main?.search_results_connection?.edges;
-            if (edges && Array.isArray(edges)) {
-              const rawItems = [];
-              edges.forEach(edge => {
-                const node = edge?.node;
-                if (node?.collated_results) {
-                  node.collated_results.forEach(r => rawItems.push(r));
-                }
-              });
-              handleBatch(rawItems);
-            }
-          });
         }).catch(() => {});
       }
     } catch (err) {}
     return response;
   };
 
-  // Run initial scan once DOM loads
+  // Run initial scan
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', scanEmbeddedScriptTags);
   } else {
     scanEmbeddedScriptTags();
   }
 
-  // Periodic safety scan (every 3 seconds) for lazy loaded React components
-  setInterval(scanEmbeddedScriptTags, 3000);
-
+  setInterval(scanEmbeddedScriptTags, 2500);
 })();

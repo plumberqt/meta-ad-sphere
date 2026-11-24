@@ -1206,11 +1206,40 @@
       $('detail-ig-account').textContent = ad.instagram_actor || '';
 
       const mediaBox = $('detail-media-box');
+      const hasCards = ad.cards && ad.cards.length > 1;
+
       if (ad.format === 'Video' && (ad.videoUrl || (ad.videos && ad.videos[0]))) {
         const v = ad.videoUrl || ad.videos[0].url;
-        mediaBox.innerHTML = `<video src="${v}" controls autoplay muted style="max-width:100%; max-height:360px; border-radius:10px;"></video>`;
+        mediaBox.innerHTML = `<video src="${v}" poster="${ad.thumbnailUrl || ''}" controls autoplay muted playsinline style="max-width:100%; max-height:360px; border-radius:10px;"></video>`;
+      } else if (hasCards) {
+        let currentCardIdx = 0;
+        const renderCarousel = () => {
+          const cardItem = ad.cards[currentCardIdx];
+          const cardImg = cardItem.image_url || cardItem.original_image_url || ad.thumbnailUrl;
+          mediaBox.innerHTML = `
+            <div style="position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; padding: 10px;">
+              <div style="position: relative; max-width: 100%; max-height: 360px; border-radius: 10px; overflow: hidden;">
+                <img src="${cardImg}" style="max-width: 100%; max-height: 360px; object-fit: contain; border-radius: 10px;" onerror="this.src='../icons/icon-48.png'">
+                <span style="position: absolute; bottom: 8px; right: 8px; background: rgba(0,0,0,0.75); color: #fff; font-size: 11px; padding: 2px 7px; border-radius: 4px;">
+                  Card ${currentCardIdx + 1} of ${ad.cards.length}
+                </span>
+              </div>
+              ${cardItem.title ? `<div style="font-size: 13px; font-weight: 600; margin-top: 8px; color: #fdfcf9;">${cardItem.title}</div>` : ''}
+              <div style="display: flex; gap: 8px; margin-top: 8px;">
+                <button class="btn btn-sm" id="sphere-prev-card" ${currentCardIdx === 0 ? 'disabled' : ''}>◀ Prev Card</button>
+                <button class="btn btn-sm" id="sphere-next-card" ${currentCardIdx >= ad.cards.length - 1 ? 'disabled' : ''}>Next Card ▶</button>
+              </div>
+            </div>
+          `;
+
+          const pBtn = document.getElementById('sphere-prev-card');
+          const nBtn = document.getElementById('sphere-next-card');
+          if (pBtn) pBtn.onclick = () => { if (currentCardIdx > 0) { currentCardIdx--; renderCarousel(); } };
+          if (nBtn) nBtn.onclick = () => { if (currentCardIdx < ad.cards.length - 1) { currentCardIdx++; renderCarousel(); } };
+        };
+        renderCarousel();
       } else if (ad.thumbnailUrl || ad.preview_url) {
-        mediaBox.innerHTML = `<img src="${ad.thumbnailUrl || ad.preview_url}" style="max-width:100%; max-height:360px; object-fit:contain; border-radius:10px;">`;
+        mediaBox.innerHTML = `<img src="${ad.thumbnailUrl || ad.preview_url}" style="max-width:100%; max-height:360px; object-fit:contain; border-radius:10px;" onerror="this.src='../icons/icon-48.png'">`;
       } else {
         mediaBox.innerHTML = `<div style="padding: 40px; color:#a9a79d;">No visual asset available</div>`;
       }
@@ -1226,6 +1255,26 @@
 
       $('detail-headline').textContent = ad.headline || ad.hook || 'No Headline';
       $('detail-copy').textContent = ad.caption || ad.body || 'No copy extracted';
+
+      const copyHeadlineBtn = $('detail-copy-headline-btn');
+      if (copyHeadlineBtn) {
+        copyHeadlineBtn.onclick = () => {
+          navigator.clipboard.writeText($('detail-headline').textContent).then(() => {
+            copyHeadlineBtn.textContent = '✓ Copied!';
+            setTimeout(() => { copyHeadlineBtn.textContent = '📋 Copy'; }, 2000);
+          });
+        };
+      }
+
+      const copyTextBtn = $('detail-copy-text-btn');
+      if (copyTextBtn) {
+        copyTextBtn.onclick = () => {
+          navigator.clipboard.writeText($('detail-copy').textContent).then(() => {
+            copyTextBtn.textContent = '✓ Copied!';
+            setTimeout(() => { copyTextBtn.textContent = '📋 Copy'; }, 2000);
+          });
+        };
+      }
 
       if (ad.destinationUrl || ad.link_url) {
         $('detail-landing-btn').href = ad.destinationUrl || ad.link_url;
@@ -1293,7 +1342,7 @@
                   <div class="ad-card" style="background: #23241f; border: 1px solid #3d3e38; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; cursor: pointer;" data-open-detail="${ad.id}">
                     <div style="display: flex; justify-content: space-between; align-items: center;">
                       <div style="display: flex; align-items: center; gap: 8px;">
-                        <img src="${ad.thumbnailUrl || '../icons/icon-32.png'}" style="width: 28px; height: 28px; border-radius: 50%; object-fit: cover;">
+                        <img src="${ad.page_avatar || '../icons/icon-32.png'}" style="width: 28px; height: 28px; border-radius: 50%; object-fit: cover;" onerror="this.src='../icons/icon-32.png'">
                         <div>
                           <span style="font-weight: 600; font-size: 13px; color: #f1efe8; display: block;">${ad.page_name || 'Advertiser'}</span>
                           <span style="font-size: 11px; color: #a9a79d;">${ad.instagram_actor || ''}</span>

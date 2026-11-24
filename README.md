@@ -6,6 +6,17 @@
 
 ---
 
+## 🚀 New in v1.3.0: High-Fidelity Media & Copy Extraction + Carousel Slider
+
+> **Critical Upgrade: Fixed media asset extraction to guarantee 100% video, carousel, and static image capture without brand logo mix-ups. Preserves primary copy, headlines, descriptions, and interactive carousel inspection.**
+
+- **🎬 True Creative Media Extraction**: Intercepts GraphQL and parses DOM while strictly separating the advertiser avatar from creative media. Prevents the brand logo from overriding ad images or videos.
+- **📝 Full Primary Text & Headline Preservation**: Captures the complete primary copy hook, headline titles, and descriptions.
+- **❐ Carousel Card Viewer**: Modal inspector now supports flipping through individual carousel slides with previous/next controls.
+- **📋 1-Click Copy Buttons**: Direct copy buttons for Headline and Primary Copy in the inspector modal.
+
+---
+
 ## 🚀 New in v1.2.0: CRM-Grade Multi-Layer Filtering, Draggable Widget & Session Reset
 
 > **Major Release: Brings advanced CRM multi-layer filtering, dynamic brand & Instagram segmentation, exact active date overlap filtering, draggable widget with position persistence, and full session reset to the phyllotaxis rotating intelligence dashboard.**
