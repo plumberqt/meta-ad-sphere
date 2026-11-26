@@ -571,6 +571,14 @@
   class AdSphereApp {
     constructor() {
       this.scheduler = new AnimationScheduler();
+      if (typeof OrbitalSphere !== 'undefined') {
+        this.sphere = new OrbitalSphere($('pile-anchor'), {
+          radius: 175,
+          tileSize: 64,
+          speed: 0.35,
+          onTileClick: (ad) => this.openDetailModal(ad)
+        });
+      }
       this.pile = new Pile($('fly-layer'), $('pile-anchor'), this.scheduler);
       this.items = [];
       this.filteredItems = [];
@@ -876,10 +884,16 @@
         $('empty-clear-btn')?.addEventListener('click', () => {
           $('crm-clear-btn').click();
         });
+        if (this.sphere) this.sphere.clear();
         this.pile.clear();
       } else {
         $('pile-empty').hidden = true;
-        this.pile.setItems(this.filteredItems, { pop: true });
+        if (this.sphere) {
+          this.sphere.setAds(this.filteredItems);
+          this.sphere.startSpin();
+        } else {
+          this.pile.setItems(this.filteredItems, { pop: true });
+        }
         this.phase = 'spinning';
       }
     }
@@ -1195,7 +1209,12 @@
       this.phase = 'spinning';
       $('done-summary').hidden = true;
       $('status-line').textContent = '';
-      this.pile.setItems(this.filteredItems, { pop: true });
+      if (this.sphere) {
+        this.sphere.setAds(this.filteredItems);
+        this.sphere.startSpin();
+      } else {
+        this.pile.setItems(this.filteredItems, { pop: true });
+      }
     }
 
     // Open Detailed Ad Modal
@@ -1456,6 +1475,8 @@
       $('reset-dialog').close();
       this.items = [];
       this.filteredItems = [];
+      if (this.sphere) this.sphere.clear();
+      this.pile.clear();
       this.saveItems();
       if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
         chrome.runtime.sendMessage({ type: 'ss:clear' });

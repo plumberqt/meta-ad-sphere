@@ -27,88 +27,39 @@
     const style = document.createElement('style');
     style.id = 'adsphere-inpage-styles';
     style.textContent = `
-      /* AdSphere Card Right-Side Empty Space Intel Box */
-      .adsphere-card-intel-box {
+      /* AdSphere Sleek Capsule Badge on Card Header with integrated selector */
+      .adsphere-badge {
         position: absolute;
-        top: 10px;
-        right: 10px;
-        z-index: 25;
-        width: 175px;
-        max-width: 50%;
-        background: rgba(26, 27, 23, 0.95);
+        top: 8px;
+        right: 8px;
+        z-index: 20;
+        background: rgba(22, 23, 20, 0.94);
         color: #f1efe8;
         border: 1px solid rgba(255, 255, 255, 0.16);
-        border-radius: 8px;
-        padding: 6px 9px;
+        border-radius: 9999px;
+        padding: 4px 10px;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
         font-size: 11px;
-        line-height: 1.35;
+        font-weight: 600;
+        line-height: 1.2;
         box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
         backdrop-filter: blur(8px);
-        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        gap: 6px;
         pointer-events: auto;
         user-select: none;
+        transition: border-color 0.2s, background 0.2s;
       }
-      .adsphere-intel-top-bar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding-bottom: 4px;
-        margin-bottom: 5px;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      .adsphere-badge:hover {
+        border-color: rgba(52, 211, 153, 0.5);
       }
-      .adsphere-chk-label {
-        display: flex;
-        align-items: center;
-        gap: 5px;
-        cursor: pointer;
-        font-weight: 600;
-        color: #6ee7b7;
-      }
-      .adsphere-chk-label input[type="checkbox"] {
-        width: 14px;
-        height: 14px;
+      .adsphere-card-checkbox {
+        width: 13px;
+        height: 13px;
         cursor: pointer;
         accent-color: #10b981;
         margin: 0;
-      }
-      .adsphere-intel-tag {
-        font-size: 9.5px;
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
-        background: rgba(16, 185, 129, 0.22);
-        color: #6ee7b7;
-        padding: 1px 5px;
-        border-radius: 4px;
-        border: 1px solid rgba(110, 231, 183, 0.3);
-      }
-      .adsphere-intel-row {
-        display: flex;
-        flex-direction: column;
-        margin-bottom: 3px;
-      }
-      .adsphere-intel-row:last-child {
-        margin-bottom: 0;
-      }
-      .adsphere-intel-k {
-        font-size: 9.5px;
-        font-weight: 600;
-        color: #94a3b8;
-        text-transform: uppercase;
-        letter-spacing: 0.02em;
-      }
-      .adsphere-intel-v {
-        font-size: 11px;
-        font-weight: 500;
-        color: #f8fafc;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .adsphere-intel-v.duration-highlight {
-        color: #34d399;
-        font-weight: 600;
       }
       .adsphere-card-selected {
         outline: 2.5px solid #10b981 !important;
@@ -611,9 +562,9 @@
             <div class="selection-bar" id="selection-bar" style="display: none;">
               <span class="selection-count" id="selection-count-text">0 ads selected</span>
               <div class="selection-actions">
+                <button class="selection-btn" data-a="toggle-select-all" id="btn-toggle-select" title="Toggle Select All / Deselect All">☐ Deselect</button>
                 <button class="selection-btn" data-a="export-selected-sheet" title="Export Selected to Excel">📊 Sheet</button>
                 <button class="selection-btn" data-a="export-selected-doc" title="Export Selected to Word Doc">📑 Doc</button>
-                <button class="selection-btn clear" data-a="clear-selection" title="Clear selection">✕</button>
               </div>
             </div>
           </div>
@@ -708,6 +659,7 @@
         if (action === 'toggle-capture') this.handlers.onToggleCapture();
         if (action === 'auto-scroll') this.handlers.onAutoScroll();
         if (action === 'open-dashboard') this.handlers.onOpenDashboard();
+        if (action === 'toggle-select-all') this.handlers.onToggleSelectAll();
         if (action === 'export-selected-sheet') this.handlers.onExportSelectedSheet();
         if (action === 'export-selected-doc') this.handlers.onExportSelectedDoc();
         if (action === 'clear-selection') this.handlers.onClearSelection();
@@ -766,10 +718,15 @@
         autoBtn.textContent = state.autoScroll === 'on' ? '⏹ Stop Scroll' : '🔄 Auto-scroll';
       }
 
+      // Selected bar
+      const toggleSelBtn = this.root.getElementById('btn-toggle-select');
       if (selBar && selCountText) {
-        if (state.selectedCount > 0) {
+        if ((state.seen && state.seen > 0) || state.selectedCount > 0) {
           selBar.style.display = 'flex';
-          selCountText.textContent = `✔ ${state.selectedCount} ad${state.selectedCount > 1 ? 's' : ''} selected`;
+          selCountText.textContent = `✔ ${state.selectedCount} / ${state.seen || 0} selected`;
+          if (toggleSelBtn) {
+            toggleSelBtn.textContent = state.selectedCount > 0 ? '☐ Deselect' : '☑ All';
+          }
         } else {
           selBar.style.display = 'none';
         }
@@ -1001,14 +958,15 @@
           }
         }
 
-        annotateCard(targetCard, adData);
-
+        // Count and default select if capturing is active
         if (isCapturing && !isPaused) {
           const existing = capturedAds.get(id);
           if (!existing) {
             capturedAds.set(id, adData);
+            selectedAdIds.add(id); // Selected by default
             newAds.push(adData);
           } else {
+            // Update enriched fields if needed
             let updated = false;
             if (!existing.videoUrl && adData.videoUrl) {
               existing.videoUrl = adData.videoUrl;
@@ -1022,6 +980,9 @@
             if (updated) capturedAds.set(id, existing);
           }
         }
+
+        // Always annotate DOM card (places Sleek Capsule Badge + Checkbox + Analyze It button)
+        annotateCard(targetCard, adData);
       }
     });
 
@@ -1246,42 +1207,33 @@
     };
   }
 
-  // Annotate DOM Card: Places Intel Box in Empty Right Space & Adds Analyze It Button
+  // Annotate DOM Card: Places Sleek Capsule Badge on Top Right & Adds Analyze It Button
   function annotateCard(card, ad) {
     if (!card) return;
     card.style.position = 'relative';
 
-    // 1. Right-Side Intel Box
-    let intelBox = card.querySelector('.adsphere-card-intel-box');
+    // 1. Sleek Right-Side Pill Capsule Badge with Selector
+    let badge = card.querySelector('.adsphere-badge');
     const isSelected = selectedAdIds.has(ad.id);
+    const icon = ad.format === 'Video' ? '▶' : (ad.format === 'Carousel' ? '❐' : '▢');
 
-    if (!intelBox) {
-      intelBox = document.createElement('div');
-      intelBox.className = 'adsphere-card-intel-box';
-      intelBox.innerHTML = `
-        <div class="adsphere-intel-top-bar">
-          <label class="adsphere-chk-label" title="Select ad for custom export / comparison">
-            <input type="checkbox" class="adsphere-card-checkbox" data-ad-id="${ad.id}">
-            <span>Select</span>
-          </label>
-          <span class="adsphere-intel-tag">⚡ Intel</span>
-        </div>
-        <div class="adsphere-intel-row" title="${ad.page_name}">
-          <span class="adsphere-intel-k">🏢 Brand</span>
-          <span class="adsphere-intel-v">${ad.page_name}</span>
-        </div>
-        <div class="adsphere-intel-row">
-          <span class="adsphere-intel-k">📐 Size</span>
-          <span class="adsphere-intel-v">${ad.format} • ${ad.dimension_str} (${ad.aspect_ratio})</span>
-        </div>
-        <div class="adsphere-intel-row">
-          <span class="adsphere-intel-k">⏳ Running</span>
-          <span class="adsphere-intel-v duration-highlight">${ad.duration_detailed}</span>
-        </div>
+    if (!badge) {
+      badge = document.createElement('div');
+      badge.className = 'adsphere-badge';
+      badge.title = 'Select ad / Quick specs';
+      badge.innerHTML = `
+        <input type="checkbox" class="adsphere-card-checkbox" data-ad-id="${ad.id}" ${isSelected ? 'checked' : ''} title="Select / Deselect this ad">
+        <span class="badge-brand">⚡ ${ad.page_name.slice(0, 16)}</span>
+        <span style="opacity: 0.5;">•</span>
+        <span class="badge-ratio">${icon} ${ad.aspect_ratio}</span>
+        <span class="badge-dur" style="color: #34d399; font-weight: 600;">${ad.duration_short}</span>
       `;
 
-      const chk = intelBox.querySelector('.adsphere-card-checkbox');
-      chk.checked = isSelected;
+      // Checkbox Event Listener
+      const chk = badge.querySelector('.adsphere-card-checkbox');
+      chk.addEventListener('click', (e) => {
+        e.stopPropagation();
+      });
       chk.addEventListener('change', (e) => {
         const checked = e.target.checked;
         if (checked) {
@@ -1294,12 +1246,10 @@
         updatePanelState();
       });
 
-      card.appendChild(intelBox);
+      card.appendChild(badge);
     } else {
-      const chk = intelBox.querySelector('.adsphere-card-checkbox');
+      const chk = badge.querySelector('.adsphere-card-checkbox');
       if (chk) chk.checked = isSelected;
-      const durEl = intelBox.querySelector('.duration-highlight');
-      if (durEl) durEl.textContent = ad.duration_detailed;
     }
 
     if (isSelected) {
@@ -1751,6 +1701,21 @@
       },
       onOpenDashboard: () => {
         chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD' });
+      },
+      onToggleSelectAll: () => {
+        if (selectedAdIds.size > 0) {
+          selectedAdIds.clear();
+          document.querySelectorAll('.adsphere-card-checkbox').forEach(c => c.checked = false);
+          document.querySelectorAll('.adsphere-card-selected').forEach(c => c.classList.remove('adsphere-card-selected'));
+        } else {
+          capturedAds.forEach(a => selectedAdIds.add(a.id));
+          document.querySelectorAll('.adsphere-card-checkbox').forEach(c => c.checked = true);
+          document.querySelectorAll('.adsphere-badge').forEach(b => {
+            const card = b.closest('[data-testid], [class*="x1lliihq"]') || b.parentElement;
+            if (card) card.classList.add('adsphere-card-selected');
+          });
+        }
+        updatePanelState();
       },
       onExportSelectedSheet: () => exportSelectedAds('sheet'),
       onExportSelectedDoc: () => exportSelectedAds('doc'),

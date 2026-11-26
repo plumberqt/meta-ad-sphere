@@ -217,7 +217,7 @@
           <div class="col-title"><h2 id="pile-title">Your ads</h2><span id="pile-note"></span></div>
           <div class="pile-card">
             <div class="pile-status"><div class="status-line" id="status-line" aria-live="polite"></div></div>
-            <div class="pile-anchor" id="pile-anchor">
+            <div class="pile-anchor" id="pile-anchor" style="position: relative; width: 100%; min-height: 480px; height: 480px; overflow: hidden; display: flex; align-items: center; justify-content: center;">
               <div class="pile-empty" id="pile-empty" hidden></div>
               <div class="done-summary" id="done-summary" hidden></div>
             </div>
@@ -370,6 +370,9 @@
 
     <script src="../lib/xlsx.min.js"></script>
     <script src="../lib/jszip.min.js"></script>
+    <script src="../lib/db.js"></script>
+    <script src="../lib/exporters.js"></script>
+    <script src="../lib/orbital-engine.js"></script>
     <script src="sphere-dashboard.js"></script>
   </body>
 </html>
