@@ -29,6 +29,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
     }
 
+    case 'DOWNLOAD_MEDIA': {
+      const { url, filename } = message;
+      if (!url) {
+        sendResponse({ success: false, error: 'No URL provided' });
+        return true;
+      }
+
+      chrome.downloads.download({
+        url: url,
+        filename: filename || 'ad_creative.mp4',
+        saveAs: false,
+        conflictAction: 'uniquify'
+      }, (downloadId) => {
+        if (chrome.runtime.lastError) {
+          sendResponse({ success: false, error: chrome.runtime.lastError.message });
+        } else {
+          sendResponse({ success: true, downloadId });
+        }
+      });
+      return true;
+    }
+
     case 'ss:items':
     case 'SAVE_ADS_BATCH': {
       const items = message.items || message.ads || [];

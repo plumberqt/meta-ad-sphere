@@ -49,7 +49,7 @@
         "https://*.facebook.com/ads/library/*",
         "https://facebook.com/ads/library/*"
       ],
-      "js": ["content-scripts/content.js"],
+      "js": ["lib/xlsx.min.js", "content-scripts/content.js"],
       "run_at": "document_idle"
     }
   ],

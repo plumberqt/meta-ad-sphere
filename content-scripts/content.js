@@ -1,8 +1,8 @@
-// AdSphere - In-Page Content Script & Comprehensive Metadata Extractor
-// Features: Draggable Shadow DOM <saved-sorted-panel> with Session Reset,
-// Dual Sniffer Listener (GraphQL + DOM), Language-Agnostic Extraction of Brand,
-// Instagram Handle, Real Creative Media (Video, High-Res Image, Carousel),
-// Primary Ad Copy, Headline, Link Preview, Dimensions, Platforms, and Longevity.
+// AdSphere - Premium In-Page Intelligence Engine
+// Features: Manual Start/Stop/Reset, Accurate Visual Card Counting (No 10-batch jumps),
+// Card Header Right-Side Intel Box (Brand, Dimensions/Format, Longevity Y/M/D),
+// Checkbox Ad Selector, "Analyze It" Button below See Ad Details,
+// Instant 1-Click Reports (Sheet .xlsx, Executive Doc .doc, Media Asset, All-in-One).
 
 (function () {
   'use strict';
@@ -10,13 +10,376 @@
   if (window.__ADSPHERE_CONTENT_LOADED__) return;
   window.__ADSPHERE_CONTENT_LOADED__ = true;
 
+  // State Management
+  let isCapturing = false;
+  let isPaused = false;
   const capturedAds = new Map();
+  const selectedAdIds = new Set();
+  const graphqlCatalog = new Map(); // Enrichment cache; does NOT increment count
+
   let panel = null;
   let scroller = null;
-  let isPaused = false;
   let scanInterval = null;
 
-  // Exact CSS with draggable controls, warm dark luxury palette, and reset modal
+  // In-Page Global Styles for Injected Card Elements & Analysis Modal
+  function injectInPageStyles() {
+    if (document.getElementById('adsphere-inpage-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'adsphere-inpage-styles';
+    style.textContent = `
+      /* AdSphere Card Right-Side Empty Space Intel Box */
+      .adsphere-card-intel-box {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        z-index: 25;
+        width: 175px;
+        max-width: 50%;
+        background: rgba(26, 27, 23, 0.95);
+        color: #f1efe8;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 8px;
+        padding: 6px 9px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        font-size: 11px;
+        line-height: 1.35;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+        backdrop-filter: blur(8px);
+        box-sizing: border-box;
+        pointer-events: auto;
+        user-select: none;
+      }
+      .adsphere-intel-top-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 4px;
+        margin-bottom: 5px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      .adsphere-chk-label {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        cursor: pointer;
+        font-weight: 600;
+        color: #6ee7b7;
+      }
+      .adsphere-chk-label input[type="checkbox"] {
+        width: 14px;
+        height: 14px;
+        cursor: pointer;
+        accent-color: #10b981;
+        margin: 0;
+      }
+      .adsphere-intel-tag {
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        background: rgba(16, 185, 129, 0.22);
+        color: #6ee7b7;
+        padding: 1px 5px;
+        border-radius: 4px;
+        border: 1px solid rgba(110, 231, 183, 0.3);
+      }
+      .adsphere-intel-row {
+        display: flex;
+        flex-direction: column;
+        margin-bottom: 3px;
+      }
+      .adsphere-intel-row:last-child {
+        margin-bottom: 0;
+      }
+      .adsphere-intel-k {
+        font-size: 9.5px;
+        font-weight: 600;
+        color: #94a3b8;
+        text-transform: uppercase;
+        letter-spacing: 0.02em;
+      }
+      .adsphere-intel-v {
+        font-size: 11px;
+        font-weight: 500;
+        color: #f8fafc;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .adsphere-intel-v.duration-highlight {
+        color: #34d399;
+        font-weight: 600;
+      }
+      .adsphere-card-selected {
+        outline: 2.5px solid #10b981 !important;
+        outline-offset: 2px !important;
+      }
+
+      /* Analyze It Button under See Ad Details */
+      .adsphere-analyze-wrapper {
+        margin-top: 6px;
+        margin-bottom: 4px;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      .adsphere-btn-analyze {
+        width: 100%;
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 7px 12px;
+        background: #059669;
+        color: #ffffff;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: 12.5px;
+        font-weight: 600;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        box-shadow: 0 2px 6px rgba(5, 150, 105, 0.3);
+        transition: background 0.15s, transform 0.1s;
+      }
+      .adsphere-btn-analyze:hover {
+        background: #047857;
+        transform: translateY(-1px);
+        box-shadow: 0 4px 10px rgba(5, 150, 105, 0.4);
+      }
+      .adsphere-btn-analyze:active {
+        transform: scale(0.98);
+      }
+
+      /* Modal Backdrop & Dossier */
+      .adsphere-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.75);
+        backdrop-filter: blur(8px);
+        z-index: 2147483647;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        box-sizing: border-box;
+        animation: adsphere-fade-in 0.2s ease-out;
+      }
+      @keyframes adsphere-fade-in {
+        from { opacity: 0; }
+        to { opacity: 1; }
+      }
+      .adsphere-modal-card {
+        background: #181915;
+        color: #f1efe8;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        border-radius: 16px;
+        width: 740px;
+        max-width: 96vw;
+        max-height: 90vh;
+        overflow-y: auto;
+        box-shadow: 0 25px 60px rgba(0, 0, 0, 0.7);
+        padding: 24px;
+        box-sizing: border-box;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      .adsphere-modal-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+        padding-bottom: 14px;
+        margin-bottom: 18px;
+      }
+      .adsphere-modal-brand-wrap {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .adsphere-modal-avatar {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        object-fit: cover;
+        background: #2a2b25;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+      }
+      .adsphere-modal-title {
+        font-size: 17px;
+        font-weight: 700;
+        color: #ffffff;
+      }
+      .adsphere-modal-sub {
+        font-size: 12px;
+        color: #94a3b8;
+        margin-top: 2px;
+      }
+      .adsphere-modal-close-btn {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        color: #f1efe8;
+        font-size: 16px;
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: background 0.15s;
+      }
+      .adsphere-modal-close-btn:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+
+      /* Modal Specs Grid */
+      .adsphere-specs-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 10px;
+        margin-bottom: 20px;
+      }
+      .adsphere-spec-tile {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 8px;
+        padding: 9px 12px;
+      }
+      .adsphere-spec-label {
+        font-size: 10px;
+        font-weight: 600;
+        color: #94a3b8;
+        text-transform: uppercase;
+        margin-bottom: 3px;
+      }
+      .adsphere-spec-val {
+        font-size: 13px;
+        font-weight: 600;
+        color: #f8fafc;
+        word-break: break-word;
+      }
+
+      /* Modal Media & Copy Split */
+      .adsphere-detail-split {
+        display: grid;
+        grid-template-columns: 280px 1fr;
+        gap: 18px;
+        margin-bottom: 22px;
+      }
+      @media (max-width: 640px) {
+        .adsphere-detail-split { grid-template-columns: 1fr; }
+      }
+      .adsphere-media-holder {
+        background: #0b0c0a;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 10px;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 240px;
+        max-height: 340px;
+      }
+      .adsphere-media-holder img,
+      .adsphere-media-holder video {
+        max-width: 100%;
+        max-height: 340px;
+        object-fit: contain;
+      }
+      .adsphere-copy-holder {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .adsphere-copy-block {
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 8px;
+        padding: 12px;
+      }
+      .adsphere-copy-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 6px;
+      }
+      .adsphere-copy-title {
+        font-size: 11px;
+        font-weight: 600;
+        color: #6ee7b7;
+        text-transform: uppercase;
+      }
+      .adsphere-btn-copy-sm {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        color: #e2e8f0;
+        font-size: 11px;
+        padding: 2px 7px;
+        border-radius: 4px;
+        cursor: pointer;
+        transition: background 0.15s;
+      }
+      .adsphere-btn-copy-sm:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+      .adsphere-copy-content {
+        font-size: 12.5px;
+        color: #e2e8f0;
+        line-height: 1.45;
+        white-space: pre-wrap;
+        max-height: 120px;
+        overflow-y: auto;
+      }
+
+      /* 1-Click Action Bar */
+      .adsphere-actions-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+        padding-top: 16px;
+      }
+      .adsphere-btn-action {
+        flex: 1;
+        min-width: 140px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 9px 14px;
+        border-radius: 8px;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        background: rgba(255, 255, 255, 0.06);
+        color: #f8fafc;
+        transition: all 0.15s ease;
+      }
+      .adsphere-btn-action:hover {
+        background: rgba(255, 255, 255, 0.14);
+        transform: translateY(-1px);
+      }
+      .adsphere-btn-action.primary {
+        background: #059669;
+        border-color: #059669;
+        color: #ffffff;
+      }
+      .adsphere-btn-action.primary:hover {
+        background: #047857;
+      }
+      .adsphere-btn-action.success {
+        background: #0284c7;
+        border-color: #0284c7;
+        color: #ffffff;
+      }
+      .adsphere-btn-action.success:hover {
+        background: #0369a1;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  // Exact Shadow DOM CSS for Floating Control Dock
   const PANEL_STYLE = `
     :host { all: initial; }
     .pill {
@@ -25,12 +388,12 @@
       bottom: 24px;
       z-index: 2147483647;
       font: 500 13px/1.35 system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      background: #23241f;
+      background: #181915;
       color: #f1efe8;
       border-radius: 16px;
       padding: 12px 14px;
-      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.12);
-      width: 290px;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.14);
+      width: 300px;
       max-width: calc(100vw - 24px);
       box-sizing: border-box;
       user-select: none;
@@ -39,7 +402,7 @@
     }
     .pill.dragging {
       opacity: 0.92;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6), 0 0 0 2px #6fbf8e;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7), 0 0 0 2px #10b981;
       cursor: grabbing !important;
     }
     .top {
@@ -48,7 +411,7 @@
       gap: 8px;
       cursor: grab;
       padding-bottom: 4px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       margin-bottom: 6px;
     }
     .drag-handle {
@@ -58,20 +421,33 @@
       flex: 1;
     }
     .dot {
-      width: 8px;
-      height: 8px;
+      width: 9px;
+      height: 9px;
       border-radius: 50%;
-      background: #6fbf8e;
-      box-shadow: 0 0 0 3px rgba(111, 191, 142, 0.28);
+      background: #94a3b8;
+      box-shadow: 0 0 0 2px rgba(148, 163, 184, 0.25);
       flex: none;
       transition: background 0.2s, box-shadow 0.2s;
     }
-    .dot.paused { background: #a9a79d; box-shadow: none; }
+    .dot.active {
+      background: #10b981;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.35);
+      animation: adsphere-pulse-dot 2s infinite;
+    }
+    .dot.paused {
+      background: #f59e0b;
+      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.3);
+    }
+    @keyframes adsphere-pulse-dot {
+      0% { transform: scale(0.95); }
+      50% { transform: scale(1.1); }
+      100% { transform: scale(0.95); }
+    }
     .title {
-      font-weight: 600;
+      font-weight: 700;
       letter-spacing: -0.01em;
       color: #fdfcf9;
-      font-size: 13px;
+      font-size: 13.5px;
     }
     .top-actions {
       display: flex;
@@ -91,26 +467,26 @@
     }
     .icon-btn:hover { color: #f1efe8; background: rgba(255, 255, 255, 0.08); }
     .count {
-      font-size: 26px;
+      font-size: 24px;
       font-weight: 700;
       letter-spacing: -0.02em;
-      margin: 4px 0 0;
+      margin: 4px 0 1px;
       font-variant-numeric: tabular-nums;
       color: #fcfbf7;
     }
     .hint {
-      color: #c9c6bb;
-      font-size: 12px;
+      color: #cbd5e1;
+      font-size: 11.5px;
       margin: 2px 0 10px;
       line-height: 1.35;
       min-height: 16px;
     }
-    .row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
     button.b {
-      border: 1px solid #4a4b44;
+      border: 1px solid #475569;
       background: transparent;
       color: #f1efe8;
-      border-radius: 10px;
+      border-radius: 8px;
       padding: 6px 10px;
       font: inherit;
       font-size: 12px;
@@ -119,33 +495,75 @@
       transition: background 0.15s, border-color 0.15s, transform 0.1s;
     }
     button.b:hover {
-      background: rgba(255, 255, 255, 0.1);
-      border-color: #63645a;
+      background: rgba(255, 255, 255, 0.12);
+      border-color: #64748b;
     }
     button.b:active { transform: scale(0.97); }
-    button.p {
-      background: #f3f1ea;
-      color: #23241f;
-      border-color: #f3f1ea;
+    button.b.primary {
+      background: #059669;
+      border-color: #059669;
+      color: #ffffff;
       font-weight: 600;
     }
-    button.p:hover { background: #e5e3dc; }
+    button.b.primary:hover { background: #047857; }
+    button.b.success {
+      background: #0284c7;
+      border-color: #0284c7;
+      color: #ffffff;
+      font-weight: 600;
+    }
+    button.b.success:hover { background: #0369a1; }
     button.danger {
       color: #f87171;
-      border-color: rgba(248, 113, 113, 0.3);
+      border-color: rgba(248, 113, 113, 0.35);
     }
     button.danger:hover {
       background: rgba(248, 113, 113, 0.15);
       border-color: #f87171;
     }
-    button:focus-visible { outline: 2px solid #9fc4ae; outline-offset: 2px; }
+
+    /* Selected Ads Bar */
+    .selection-bar {
+      background: rgba(16, 185, 129, 0.18);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      border-radius: 8px;
+      padding: 6px 9px;
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .selection-count {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #6ee7b7;
+    }
+    .selection-actions {
+      display: flex;
+      gap: 4px;
+    }
+    .selection-btn {
+      background: #059669;
+      color: #fff;
+      border: 0;
+      border-radius: 5px;
+      padding: 3px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .selection-btn:hover { background: #047857; }
+    .selection-btn.clear { background: rgba(255,255,255,0.12); color: #cbd5e1; }
+    .selection-btn.clear:hover { background: rgba(255,255,255,0.2); }
+
     .pill.collapsed .body { display: none; }
 
     /* Reset Confirmation Modal inside Shadow DOM */
     .confirm-overlay {
       position: absolute;
       inset: 0;
-      background: rgba(20, 21, 17, 0.96);
+      background: rgba(18, 19, 15, 0.96);
       border-radius: 16px;
       padding: 16px;
       display: flex;
@@ -156,24 +574,25 @@
       z-index: 10;
       backdrop-filter: blur(8px);
     }
-    .confirm-title { font-weight: 600; font-size: 14px; margin-bottom: 6px; color: #f87171; }
-    .confirm-desc { font-size: 12px; color: #c9c6bb; margin-bottom: 12px; line-height: 1.4; }
+    .confirm-title { font-weight: 700; font-size: 14px; margin-bottom: 6px; color: #f87171; }
+    .confirm-desc { font-size: 12px; color: #cbd5e1; margin-bottom: 12px; line-height: 1.4; }
     .confirm-btns { display: flex; gap: 8px; }
   `;
 
+  // Draggable Shadow DOM Floating Panel
   class SavedSortedPanel {
     constructor(handlers) {
       this.handlers = handlers;
-      this.host = document.createElement('saved-sorted-panel');
+      this.host = document.createElement('adsphere-floating-dock');
       this.root = this.host.attachShadow({ mode: 'open' });
       this.collapsed = false;
 
       this.root.innerHTML = `
         <style>${PANEL_STYLE}</style>
-        <div class="pill" id="panel-pill" role="status" aria-live="polite" aria-label="AdSphere capture">
+        <div class="pill" id="panel-pill" role="status" aria-live="polite">
           <div class="top" id="drag-header" title="Drag to move panel anywhere">
             <div class="drag-handle">
-              <span class="dot"></span>
+              <span class="dot" id="status-dot"></span>
               <span class="title">AdSphere</span>
             </div>
             <div class="top-actions">
@@ -182,13 +601,20 @@
             </div>
           </div>
           <div class="body">
-            <div class="count">0 ads found</div>
-            <div class="hint">Keep scrolling slowly. New ads are picked up as they appear.</div>
-            <div class="row">
-              <button class="b" data-a="auto" type="button">Auto-scroll</button>
-              <button class="b" data-a="pause" type="button">Pause</button>
-              <button class="b p" data-a="finish" type="button">Finish &amp; sort</button>
-              <button class="b" data-a="open" type="button">Dashboard</button>
+            <div class="count" id="count-display">0 ads captured</div>
+            <div class="hint" id="hint-display">Click 'Start Capture' to track ads as you browse.</div>
+            <div class="row" id="main-controls-row">
+              <button class="b primary" data-a="toggle-capture" type="button" id="btn-toggle-capture">▶ Start Capture</button>
+              <button class="b" data-a="auto-scroll" type="button" id="btn-auto-scroll">🔄 Auto-scroll</button>
+              <button class="b" data-a="open-dashboard" type="button">📊 Dashboard</button>
+            </div>
+            <div class="selection-bar" id="selection-bar" style="display: none;">
+              <span class="selection-count" id="selection-count-text">0 ads selected</span>
+              <div class="selection-actions">
+                <button class="selection-btn" data-a="export-selected-sheet" title="Export Selected to Excel">📊 Sheet</button>
+                <button class="selection-btn" data-a="export-selected-doc" title="Export Selected to Word Doc">📑 Doc</button>
+                <button class="selection-btn clear" data-a="clear-selection" title="Clear selection">✕</button>
+              </div>
             </div>
           </div>
           <div class="confirm-overlay" id="confirm-box" style="display: none;">
@@ -204,7 +630,6 @@
 
       this.setupDraggable();
       this.bindEvents();
-
       (document.body || document.documentElement).appendChild(this.host);
     }
 
@@ -216,17 +641,14 @@
         const savedPos = localStorage.getItem('adsphere_panel_pos');
         if (savedPos) {
           const { x, y } = JSON.parse(savedPos);
-          pill.style.left = `${Math.min(window.innerWidth - 300, Math.max(10, x))}px`;
-          pill.style.top = `${Math.min(window.innerHeight - 150, Math.max(10, y))}px`;
+          pill.style.left = `${Math.min(window.innerWidth - 310, Math.max(10, x))}px`;
+          pill.style.top = `${Math.min(window.innerHeight - 180, Math.max(10, y))}px`;
           pill.style.bottom = 'auto';
         }
-      } catch (e) { }
+      } catch (e) {}
 
       let isDragging = false;
-      let startX = 0;
-      let startY = 0;
-      let initialLeft = 0;
-      let initialTop = 0;
+      let startX = 0, startY = 0, initialLeft = 0, initialTop = 0;
 
       header.addEventListener('mousedown', (e) => {
         if (e.target.closest('.icon-btn')) return;
@@ -234,11 +656,9 @@
         pill.classList.add('dragging');
         startX = e.clientX;
         startY = e.clientY;
-
         const rect = pill.getBoundingClientRect();
         initialLeft = rect.left;
         initialTop = rect.top;
-
         e.preventDefault();
       });
 
@@ -246,10 +666,8 @@
         if (!isDragging) return;
         const dx = e.clientX - startX;
         const dy = e.clientY - startY;
-
-        let newLeft = Math.max(10, Math.min(window.innerWidth - pill.offsetWidth - 10, initialLeft + dx));
-        let newTop = Math.max(10, Math.min(window.innerHeight - pill.offsetHeight - 10, initialTop + dy));
-
+        const newLeft = Math.max(10, Math.min(window.innerWidth - pill.offsetWidth - 10, initialLeft + dx));
+        const newTop = Math.max(10, Math.min(window.innerHeight - pill.offsetHeight - 10, initialTop + dy));
         pill.style.left = `${newLeft}px`;
         pill.style.top = `${newTop}px`;
         pill.style.bottom = 'auto';
@@ -262,7 +680,7 @@
           const rect = pill.getBoundingClientRect();
           try {
             localStorage.setItem('adsphere_panel_pos', JSON.stringify({ x: rect.left, y: rect.top }));
-          } catch (e) { }
+          } catch (e) {}
         }
       });
     }
@@ -287,10 +705,12 @@
           return;
         }
 
-        if (action === 'pause') this.handlers.onPauseResume();
-        if (action === 'auto') this.handlers.onAutoScroll();
-        if (action === 'finish') this.handlers.onFinish();
-        if (action === 'open') this.handlers.onOpenDashboard();
+        if (action === 'toggle-capture') this.handlers.onToggleCapture();
+        if (action === 'auto-scroll') this.handlers.onAutoScroll();
+        if (action === 'open-dashboard') this.handlers.onOpenDashboard();
+        if (action === 'export-selected-sheet') this.handlers.onExportSelectedSheet();
+        if (action === 'export-selected-doc') this.handlers.onExportSelectedDoc();
+        if (action === 'clear-selection') this.handlers.onClearSelection();
       });
 
       this.root.getElementById('btn-cancel-reset').addEventListener('click', () => {
@@ -304,43 +724,60 @@
     }
 
     update(state) {
-      const q = (sel) => this.root.querySelector(sel);
-      const isP = state.state === 'paused';
+      const dot = this.root.getElementById('status-dot');
+      const countEl = this.root.getElementById('count-display');
+      const hintEl = this.root.getElementById('hint-display');
+      const toggleBtn = this.root.getElementById('btn-toggle-capture');
+      const autoBtn = this.root.getElementById('btn-auto-scroll');
+      const selBar = this.root.getElementById('selection-bar');
+      const selCountText = this.root.getElementById('selection-count-text');
 
-      const dot = q('.dot');
-      if (dot) dot.classList.toggle('paused', isP);
+      if (dot) {
+        dot.className = 'dot';
+        if (state.isCapturing && !state.isPaused) dot.classList.add('active');
+        else if (state.isPaused) dot.classList.add('paused');
+      }
 
-      const countEl = q('.count');
-      if (countEl) countEl.textContent = `${new Intl.NumberFormat('en-GB').format(state.seen || 0)} ads found`;
+      if (countEl) {
+        countEl.textContent = `${new Intl.NumberFormat('en-GB').format(state.seen || 0)} ads captured`;
+      }
 
-      const hintEl = q('.hint');
-      if (hintEl) {
-        if (isP) {
-          hintEl.textContent = 'Paused. Click Resume to continue tracking.';
-        } else if (state.autoScroll === 'ended') {
-          hintEl.textContent = 'Auto-scroll reached the bottom of loaded ads. Finish when ready.';
-        } else if (state.autoScroll === 'on') {
-          hintEl.textContent = 'Scrolling for you at a gentle pace. Keep this tab visible.';
+      if (toggleBtn) {
+        if (!state.isCapturing) {
+          toggleBtn.textContent = '▶ Start Capture';
+          toggleBtn.className = 'b primary';
+          if (hintEl) hintEl.textContent = 'Click \'Start Capture\' to track ads as you browse.';
+        } else if (state.isPaused) {
+          toggleBtn.textContent = '▶ Resume';
+          toggleBtn.className = 'b success';
+          if (hintEl) hintEl.textContent = 'Paused. Click Resume to continue tracking.';
         } else {
-          hintEl.textContent = 'Keep scrolling slowly. New ads are picked up as they appear.';
+          toggleBtn.textContent = '⏸ Pause';
+          toggleBtn.className = 'b';
+          if (hintEl) {
+            hintEl.textContent = state.autoScroll === 'on'
+              ? 'Auto-scrolling and capturing ads...'
+              : 'Tracking ads. Scroll gently or click Auto-scroll.';
+          }
         }
       }
 
-      const pauseBtn = q('[data-a="pause"]');
-      if (pauseBtn) pauseBtn.textContent = isP ? 'Resume' : 'Pause';
-
-      const autoBtn = q('[data-a="auto"]');
       if (autoBtn) {
-        autoBtn.textContent = state.autoScroll === 'on' ? 'Stop scrolling' : 'Auto-scroll';
-        autoBtn.disabled = isP;
+        autoBtn.textContent = state.autoScroll === 'on' ? '⏹ Stop Scroll' : '🔄 Auto-scroll';
       }
-    }
 
-    remove() {
-      if (this.host) this.host.remove();
+      if (selBar && selCountText) {
+        if (state.selectedCount > 0) {
+          selBar.style.display = 'flex';
+          selCountText.textContent = `✔ ${state.selectedCount} ad${state.selectedCount > 1 ? 's' : ''} selected`;
+        } else {
+          selBar.style.display = 'none';
+        }
+      }
     }
   }
 
+  // Organic auto-scroller
   class AutoScroller {
     constructor(probe, onChange) {
       this.probe = probe;
@@ -361,7 +798,7 @@
       this.lastHeight = -1;
       this.lastSeen = -1;
       this.onChange(this._state);
-      this.schedule(500);
+      this.schedule(400);
     }
 
     stop(reason = 'off') {
@@ -382,7 +819,7 @@
       const scrollHeight = document.documentElement.scrollHeight || document.body.scrollHeight || 0;
       const scrollPos = window.scrollY || window.pageYOffset || 0;
       const viewportHeight = window.innerHeight;
-      const isNearBottom = (scrollPos + viewportHeight) >= (scrollHeight - 160);
+      const isNearBottom = (scrollPos + viewportHeight) >= (scrollHeight - 180);
       const seenCount = this.probe.seen();
 
       if (isNearBottom && scrollHeight === this.lastHeight && seenCount === this.lastSeen) {
@@ -394,18 +831,18 @@
       this.lastHeight = scrollHeight;
       this.lastSeen = seenCount;
 
-      if (this.idleRounds >= 6) {
+      if (this.idleRounds >= 7) {
         return this.stop('ended');
       }
 
       if (isNearBottom) {
-        window.scrollBy({ top: 200, behavior: 'smooth' });
+        window.scrollBy({ top: 220, behavior: 'smooth' });
       } else {
-        const step = Math.round(viewportHeight * (0.55 + Math.random() * 0.3));
+        const step = Math.round(viewportHeight * (0.55 + Math.random() * 0.25));
         window.scrollBy({ top: step, behavior: 'smooth' });
       }
 
-      const delay = Math.round(1300 + Math.random() * 1100);
+      const delay = Math.round(1200 + Math.random() * 900);
       this.schedule(delay);
     }
 
@@ -415,6 +852,7 @@
     }
   }
 
+  // Running Duration Calculation Breakdown (Years, Months, Days)
   function parseDuration(startStr, endStr, isActive) {
     let startMs = Date.parse(startStr);
     if (!startMs || isNaN(startMs)) {
@@ -453,7 +891,11 @@
     const parts = [];
     if (years > 0) parts.push(`${years} yr${years > 1 ? 's' : ''}`);
     if (months > 0) parts.push(`${months} mo${months > 1 ? 's' : ''}`);
-    if (days > 0 || parts.length === 0) parts.push(`${days} day${days > 1 ? 's' : ''}`);
+    if (days > 0 || parts.length === 0) parts.push(`${days} d`);
+
+    const durationDetailed = years > 0
+      ? `${years} yr${years > 1 ? 's' : ''}, ${months} mo, ${days} d (${totalDays}d)`
+      : (months > 0 ? `${months} mo, ${days} d (${totalDays}d)` : `${days} days (${totalDays}d)`);
 
     return {
       active_days: totalDays,
@@ -461,64 +903,35 @@
       duration_months: months,
       duration_days: days,
       duration_formatted: `${totalDays} days (${parts.join(', ')})`,
+      duration_detailed: durationDetailed,
       duration_short: `${totalDays}d`
     };
   }
 
-  function handleIncomingAds(ads) {
+  // GraphQL Sniffer Listener (Caches enrichments only; DOES NOT bump count)
+  function cacheGraphqlAds(ads) {
     if (!ads || !Array.isArray(ads)) return;
-    const newItems = [];
-
     ads.forEach(ad => {
       if (!ad || !ad.ad_archive_id) return;
       const id = String(ad.ad_archive_id);
-
-      const existing = capturedAds.get(id);
-      if (existing) {
-        const merged = { ...existing, ...ad };
-        if (ad.thumbnailUrl) merged.thumbnailUrl = ad.thumbnailUrl;
-        if (ad.videoUrl) merged.videoUrl = ad.videoUrl;
-        if (ad.body && ad.body.length > (existing.body || '').length) merged.body = ad.body;
-        if (ad.headline && !existing.headline) merged.headline = ad.headline;
-        capturedAds.set(id, merged);
-      } else {
-        const durationInfo = parseDuration(ad.start_date, ad.end_date, ad.is_active);
-        const enriched = {
-          ...ad,
-          id: id,
-          dimensions: ad.dimensions || { width: 1080, height: 1080 },
-          dimension_str: ad.dimension_str || '1080x1080',
-          aspect_ratio: ad.aspect_ratio || '1:1',
-          aspect_label: ad.aspect_label || '1:1 Square (Feed)',
-          primaryCategory: inferCategory((ad.page_name || '') + ' ' + (ad.body || '') + ' ' + (ad.headline || '')),
-          ...durationInfo
-        };
-        capturedAds.set(id, enriched);
-        newItems.push(enriched);
-      }
+      graphqlCatalog.set(id, ad);
     });
-
-    if (newItems.length > 0) {
-      transmitBatch(newItems);
-      updatePanelState();
-    }
   }
 
   window.addEventListener('message', (e) => {
-    if (e.data && e.data.type === 'ADSORTED_ADS_CAPTURED' && e.data.newAds) {
-      handleIncomingAds(e.data.newAds);
+    if (e.data && e.data.type === 'ADSPHERE_ADS_CAPTURED' && e.data.newAds) {
+      cacheGraphqlAds(e.data.newAds);
     }
   });
 
-  window.addEventListener('ADSORTED_ADS_CAPTURED', (e) => {
+  window.addEventListener('ADSPHERE_ADS_CAPTURED', (e) => {
     if (e.detail && e.detail.newAds) {
-      handleIncomingAds(e.detail.newAds);
+      cacheGraphqlAds(e.detail.newAds);
     }
   });
 
+  // DOM Scraper: Identifies real cards rendered in the grid
   function scrapeAdsFromDOM() {
-    if (isPaused) return [];
-
     const newAds = [];
     const candidateNodes = new Map();
 
@@ -554,10 +967,10 @@
         if (!card) break;
 
         const hasMedia = card.querySelector('img, video, [role="img"]');
-        const hasText = card.querySelectorAll('span, div, p').length > 6;
+        const hasText = card.querySelectorAll('span, div, p').length > 5;
         const rect = card.getBoundingClientRect();
 
-        if (hasMedia && hasText && rect.height > 250 && rect.width > 200) {
+        if (hasMedia && hasText && rect.height > 240 && rect.width > 200) {
           bestCard = card;
           if (card.parentElement && (card.parentElement.children.length > 1)) {
             break;
@@ -570,34 +983,43 @@
 
       const adData = extractDataFromCard(id, targetCard);
       if (adData) {
-        const existing = capturedAds.get(id);
-        if (!existing) {
-          capturedAds.set(id, adData);
-          newAds.push(adData);
-          annotateCard(targetCard, adData);
-        } else {
-          let updated = false;
-          if ((!existing.thumbnailUrl || existing.thumbnailUrl === existing.page_avatar) && adData.thumbnailUrl && adData.thumbnailUrl !== adData.page_avatar) {
-            existing.thumbnailUrl = adData.thumbnailUrl;
-            existing.preview_url = adData.thumbnailUrl;
-            updated = true;
+        const gql = graphqlCatalog.get(id);
+        if (gql) {
+          if (gql.videoUrl) { adData.videoUrl = gql.videoUrl; adData.format = 'Video'; }
+          if (gql.thumbnailUrl && (!adData.thumbnailUrl || adData.thumbnailUrl === adData.page_avatar)) {
+            adData.thumbnailUrl = gql.thumbnailUrl;
           }
-          if (!existing.videoUrl && adData.videoUrl) {
-            existing.videoUrl = adData.videoUrl;
-            existing.format = 'Video';
-            updated = true;
+          if (gql.body && gql.body.length > (adData.body || '').length) {
+            adData.body = gql.body;
           }
-          if ((!existing.body || existing.body.length < 15) && adData.body) {
-            existing.body = adData.body;
-            existing.caption = adData.body;
-            updated = true;
+          if (gql.headline && !adData.headline) {
+            adData.headline = gql.headline;
           }
-          if (!existing.headline && adData.headline) {
-            existing.headline = adData.headline;
-            updated = true;
+          if (gql.cards && Array.isArray(gql.cards)) {
+            adData.cards = gql.cards;
+            adData.format = 'Carousel';
           }
-          if (updated) {
-            capturedAds.set(id, existing);
+        }
+
+        annotateCard(targetCard, adData);
+
+        if (isCapturing && !isPaused) {
+          const existing = capturedAds.get(id);
+          if (!existing) {
+            capturedAds.set(id, adData);
+            newAds.push(adData);
+          } else {
+            let updated = false;
+            if (!existing.videoUrl && adData.videoUrl) {
+              existing.videoUrl = adData.videoUrl;
+              existing.format = 'Video';
+              updated = true;
+            }
+            if ((!existing.thumbnailUrl || existing.thumbnailUrl === existing.page_avatar) && adData.thumbnailUrl && adData.thumbnailUrl !== adData.page_avatar) {
+              existing.thumbnailUrl = adData.thumbnailUrl;
+              updated = true;
+            }
+            if (updated) capturedAds.set(id, existing);
           }
         }
       }
@@ -606,6 +1028,7 @@
     return newAds;
   }
 
+  // Extract structured data from card DOM
   function extractDataFromCard(id, card) {
     let pageName = 'Advertiser';
     let pageAvatar = '';
@@ -614,8 +1037,8 @@
     let facebookPageUrl = '';
 
     const pageLink = card.querySelector('a[href*="facebook.com/"]:not([href*="ads/library"])') ||
-      card.querySelector('a[role="link"]:not([href*="id="])') ||
-      card.querySelector('strong, h3, h4, span[dir="auto"]');
+                     card.querySelector('a[role="link"]:not([href*="id="])') ||
+                     card.querySelector('strong, h3, h4, span[dir="auto"]');
     if (pageLink) {
       const rawText = pageLink.textContent.trim().split('\n')[0];
       if (rawText && rawText.length < 90) pageName = rawText;
@@ -671,9 +1094,8 @@
       mediaType = 'video';
     }
 
-    const carouselIndicators = card.querySelectorAll('[aria-label*="next" i], [aria-label*="slide" i], [role="tablist"], [aria-roledescription="slide" i], [aria-label*="carousel" i]');
-    const isCarousel = carouselIndicators.length > 0 || allImages.length >= 2;
-    if (isCarousel) {
+    const carouselIndicators = card.querySelectorAll('[aria-label*="next" i], [aria-label*="slide" i], [role="tablist"], [aria-roledescription="slide" i]');
+    if (carouselIndicators.length > 0 || allImages.length >= 2) {
       format = 'Carousel';
       mediaType = 'carousel';
     }
@@ -684,7 +1106,6 @@
         const areaB = (b.naturalWidth || b.clientWidth || 0) * (b.naturalHeight || b.clientHeight || 0);
         return areaB - areaA;
       });
-
       const bestImg = sortedImages[0];
       thumbnailUrl = bestImg.currentSrc || bestImg.src || '';
       width = bestImg.naturalWidth || bestImg.clientWidth || 1080;
@@ -700,17 +1121,13 @@
     let aspectRatio = '1:1';
     let aspectLabel = '1:1 Square (Feed)';
     if (Math.abs(ratioVal - 1.0) < 0.12) {
-      aspectRatio = '1:1';
-      aspectLabel = '1:1 Square (Feed)';
+      aspectRatio = '1:1'; aspectLabel = '1:1 Square (Feed)';
     } else if (Math.abs(ratioVal - (9 / 16)) < 0.15) {
-      aspectRatio = '9:16';
-      aspectLabel = '9:16 Vertical (Story / Reel)';
+      aspectRatio = '9:16'; aspectLabel = '9:16 Vertical (Story / Reel)';
     } else if (Math.abs(ratioVal - (16 / 9)) < 0.18) {
-      aspectRatio = '16:9';
-      aspectLabel = '16:9 Landscape (Video)';
+      aspectRatio = '16:9'; aspectLabel = '16:9 Landscape (Video)';
     } else if (Math.abs(ratioVal - (4 / 5)) < 0.12) {
-      aspectRatio = '4:5';
-      aspectLabel = '4:5 Portrait (Feed)';
+      aspectRatio = '4:5'; aspectLabel = '4:5 Portrait (Feed)';
     } else {
       aspectRatio = `${width}:${height}`;
       aspectLabel = `${Math.round(ratioVal * 100) / 100}:1 Custom`;
@@ -732,8 +1149,7 @@
     }
 
     let headline = '';
-    let caption = '';
-    const boldTexts = Array.from(card.querySelectorAll('strong[dir="auto"], h4[dir="auto"], [style*="font-weight: 600"], [style*="font-weight: 700"], [style*="font-weight: bold"], div[class*="x1iorvi4"]'));
+    const boldTexts = Array.from(card.querySelectorAll('strong[dir="auto"], h4[dir="auto"], [style*="font-weight: 600"], [style*="font-weight: 700"], div[class*="x1iorvi4"]'));
     for (const bEl of boldTexts) {
       const txt = bEl.textContent.trim();
       if (txt && txt !== pageName && txt !== bodyText && txt.length > 5 && txt.length < 120 && !/^(Library ID|Started|Active)/i.test(txt)) {
@@ -741,7 +1157,6 @@
         break;
       }
     }
-
     if (!headline && bodyText) {
       headline = bodyText.split('\n')[0].slice(0, 90);
     }
@@ -752,7 +1167,7 @@
       try {
         const uParam = new URL(outLink.href).searchParams.get('u');
         if (uParam) destinationUrl = decodeURIComponent(uParam);
-      } catch (e) { }
+      } catch (e) {}
     }
 
     let ctaText = 'Learn More';
@@ -771,14 +1186,10 @@
       if (label.includes('audience network')) platforms.add('audience_network');
       if (label.includes('messenger')) platforms.add('messenger');
       if (label.includes('whatsapp')) platforms.add('whatsapp');
-      if (label.includes('threads')) platforms.add('threads');
     });
-
     if (platforms.size === 0) {
       if (cardText.includes('instagram')) platforms.add('instagram');
       if (cardText.includes('facebook')) platforms.add('facebook');
-      if (cardText.includes('audience network')) platforms.add('audience_network');
-      if (cardText.includes('whatsapp')) platforms.add('whatsapp');
     }
     if (platforms.size === 0) {
       platforms.add('facebook');
@@ -788,8 +1199,8 @@
     let startDate = new Date().toISOString();
     let isActive = true;
     const dateMatch = card.textContent.match(/(?:Started running on|En circulation depuis le|Inizio pubblicazione|Seit|Iniciou em|सक्रिय होने की तिथि:?)\s*([A-Za-z0-9, ]{6,30})/i) ||
-      card.textContent.match(/\b(202[0-9]-[0-1][0-9]-[0-3][0-9])\b/) ||
-      card.textContent.match(/\b([0-3]?[0-9]\s+[A-Za-z]{3,9},?\s+202[0-9])\b/);
+                      card.textContent.match(/\b(202[0-9]-[0-1][0-9]-[0-3][0-9])\b/) ||
+                      card.textContent.match(/\b([0-3]?[0-9]\s+[A-Za-z]{3,9},?\s+202[0-9])\b/);
     if (dateMatch && dateMatch[1]) {
       const parsed = Date.parse(dateMatch[1]);
       if (!isNaN(parsed)) {
@@ -798,7 +1209,6 @@
     }
 
     const durationInfo = parseDuration(startDate, null, isActive);
-    const primaryCategory = inferCategory(pageName + ' ' + bodyText + ' ' + headline);
 
     return {
       ad_archive_id: String(id),
@@ -822,12 +1232,11 @@
       videoUrl: videoUrl,
       headline: headline,
       body: bodyText,
-      caption: caption || destinationUrl,
+      caption: destinationUrl,
       hook: bodyText.split('\n')[0].slice(0, 120) || headline,
       link_url: destinationUrl,
       destinationUrl: destinationUrl,
       cta_text: ctaText,
-      primaryCategory: primaryCategory,
       start_date: startDate,
       end_date: null,
       is_active: isActive,
@@ -837,62 +1246,386 @@
     };
   }
 
-  function inferCategory(text) {
-    const t = (text || '').toLowerCase();
-    if (/shop|discount|order|store|free shipping|sale|buy|off|save|price|cart|d2c|ecommerce|deal/i.test(t)) {
-      return 'ecommerce';
-    }
-    if (/software|saas|app|tool|platform|ai|cloud|dashboard|automation|api|crm|workflow/i.test(t)) {
-      return 'saas_tech';
-    }
-    if (/b2b|lead|client|book a call|consulting|agency|revenue|roi|pipeline|schedule|demo/i.test(t)) {
-      return 'lead_gen';
-    }
-    if (/invest|crypto|stock|finance|loan|tax|wealth|trading|bank|credit|real estate|property/i.test(t)) {
-      return 'finance_realestate';
-    }
-    if (/health|fitness|supplement|wellness|workout|gym|diet|skin|weight|nutrition|doctor|clinic/i.test(t)) {
-      return 'health_wellness';
-    }
-    if (/fashion|clothing|shoes|apparel|wear|luxury|dress|jewelry|watch|sneaker|style/i.test(t)) {
-      return 'fashion_beauty';
-    }
-    if (/food|drink|coffee|snack|recipe|restaurant|beverage|meal|taste|kitchen/i.test(t)) {
-      return 'food_beverage';
-    }
-    if (/course|learn|training|class|masterclass|coaching|student|education|webinar/i.test(t)) {
-      return 'education_coaching';
-    }
-    return 'ecommerce';
-  }
-
+  // Annotate DOM Card: Places Intel Box in Empty Right Space & Adds Analyze It Button
   function annotateCard(card, ad) {
-    if (!card || card.querySelector('.adsorted-badge, .adsphere-badge')) return;
+    if (!card) return;
     card.style.position = 'relative';
 
-    const badge = document.createElement('div');
-    badge.className = 'adsphere-badge';
-    badge.style.cssText = `
-      position: absolute;
-      top: 8px;
-      right: 8px;
-      z-index: 20;
-      background: rgba(35, 36, 31, 0.94);
-      color: #f1efe8;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 8px;
-      padding: 4px 8px;
-      font: 600 11px system-ui, sans-serif;
-      pointer-events: none;
-      backdrop-filter: blur(6px);
-      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-      display: flex;
-      align-items: center;
-      gap: 5px;
+    // 1. Right-Side Intel Box
+    let intelBox = card.querySelector('.adsphere-card-intel-box');
+    const isSelected = selectedAdIds.has(ad.id);
+
+    if (!intelBox) {
+      intelBox = document.createElement('div');
+      intelBox.className = 'adsphere-card-intel-box';
+      intelBox.innerHTML = `
+        <div class="adsphere-intel-top-bar">
+          <label class="adsphere-chk-label" title="Select ad for custom export / comparison">
+            <input type="checkbox" class="adsphere-card-checkbox" data-ad-id="${ad.id}">
+            <span>Select</span>
+          </label>
+          <span class="adsphere-intel-tag">⚡ Intel</span>
+        </div>
+        <div class="adsphere-intel-row" title="${ad.page_name}">
+          <span class="adsphere-intel-k">🏢 Brand</span>
+          <span class="adsphere-intel-v">${ad.page_name}</span>
+        </div>
+        <div class="adsphere-intel-row">
+          <span class="adsphere-intel-k">📐 Size</span>
+          <span class="adsphere-intel-v">${ad.format} • ${ad.dimension_str} (${ad.aspect_ratio})</span>
+        </div>
+        <div class="adsphere-intel-row">
+          <span class="adsphere-intel-k">⏳ Running</span>
+          <span class="adsphere-intel-v duration-highlight">${ad.duration_detailed}</span>
+        </div>
+      `;
+
+      const chk = intelBox.querySelector('.adsphere-card-checkbox');
+      chk.checked = isSelected;
+      chk.addEventListener('change', (e) => {
+        const checked = e.target.checked;
+        if (checked) {
+          selectedAdIds.add(ad.id);
+          card.classList.add('adsphere-card-selected');
+        } else {
+          selectedAdIds.delete(ad.id);
+          card.classList.remove('adsphere-card-selected');
+        }
+        updatePanelState();
+      });
+
+      card.appendChild(intelBox);
+    } else {
+      const chk = intelBox.querySelector('.adsphere-card-checkbox');
+      if (chk) chk.checked = isSelected;
+      const durEl = intelBox.querySelector('.duration-highlight');
+      if (durEl) durEl.textContent = ad.duration_detailed;
+    }
+
+    if (isSelected) {
+      card.classList.add('adsphere-card-selected');
+    } else {
+      card.classList.remove('adsphere-card-selected');
+    }
+
+    // 2. "Analyze It" Button below See Ad Details
+    if (!card.querySelector('.adsphere-analyze-wrapper')) {
+      const detailsBtn = Array.from(card.querySelectorAll('div[role="button"], a[role="button"], button')).find(b => {
+        const txt = (b.textContent || '').trim().toLowerCase();
+        return txt.includes('see ad details') || txt.includes('see summary details') || txt.includes('details') || txt.includes('detalles') || txt.includes('détails');
+      });
+
+      const analyzeWrap = document.createElement('div');
+      analyzeWrap.className = 'adsphere-analyze-wrapper';
+      analyzeWrap.innerHTML = `
+        <button type="button" class="adsphere-btn-analyze" data-ad-id="${ad.id}">
+          <span style="font-size: 13px;">⚡</span>
+          <span>Analyze It</span>
+        </button>
+      `;
+
+      const btn = analyzeWrap.querySelector('.adsphere-btn-analyze');
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openAdAnalysisModal(ad);
+      });
+
+      if (detailsBtn && detailsBtn.parentElement) {
+        detailsBtn.parentElement.insertAdjacentElement('afterend', analyzeWrap);
+      } else {
+        const firstMedia = card.querySelector('img, video');
+        if (firstMedia && firstMedia.parentElement) {
+          firstMedia.parentElement.insertAdjacentElement('beforebegin', analyzeWrap);
+        } else {
+          card.appendChild(analyzeWrap);
+        }
+      }
+    }
+  }
+
+  // Open Full Screen Ad Analysis Modal with 1-Click Downloads
+  function openAdAnalysisModal(ad) {
+    document.querySelectorAll('.adsphere-modal-backdrop').forEach(m => m.remove());
+
+    const modal = document.createElement('div');
+    modal.className = 'adsphere-modal-backdrop';
+
+    const isVideo = ad.format === 'Video' && ad.videoUrl;
+    const mediaHtml = isVideo
+      ? `<video src="${ad.videoUrl}" poster="${ad.thumbnailUrl || ''}" controls autoplay muted playsinline></video>`
+      : `<img src="${ad.thumbnailUrl || ad.preview_url || '../icons/icon-48.png'}" alt="Ad Creative">`;
+
+    modal.innerHTML = `
+      <div class="adsphere-modal-card">
+        <div class="adsphere-modal-header">
+          <div class="adsphere-modal-brand-wrap">
+            <img class="adsphere-modal-avatar" src="${ad.page_avatar || '../icons/icon-32.png'}" alt="${ad.page_name}">
+            <div>
+              <div class="adsphere-modal-title">${ad.page_name || 'Advertiser'}</div>
+              <div class="adsphere-modal-sub">${ad.instagram_actor || ''} • Library ID: ${ad.id}</div>
+            </div>
+          </div>
+          <button class="adsphere-modal-close-btn" id="modal-btn-close" title="Close">✕</button>
+        </div>
+
+        <div class="adsphere-specs-grid">
+          <div class="adsphere-spec-tile">
+            <div class="adsphere-spec-label">Running Longevity</div>
+            <div class="adsphere-spec-val" style="color: #34d399;">⏳ ${ad.duration_detailed}</div>
+          </div>
+          <div class="adsphere-spec-tile">
+            <div class="adsphere-spec-label">Creative Format</div>
+            <div class="adsphere-spec-val">${ad.format} • ${ad.dimension_str} (${ad.aspect_ratio})</div>
+          </div>
+          <div class="adsphere-spec-tile">
+            <div class="adsphere-spec-label">Status &amp; Start Date</div>
+            <div class="adsphere-spec-val">Active • ${ad.start_date ? ad.start_date.split('T')[0] : 'N/A'}</div>
+          </div>
+          <div class="adsphere-spec-tile">
+            <div class="adsphere-spec-label">Delivery Platforms</div>
+            <div class="adsphere-spec-val">${(ad.platforms || []).join(', ')}</div>
+          </div>
+        </div>
+
+        <div class="adsphere-detail-split">
+          <div class="adsphere-media-holder">
+            ${mediaHtml}
+          </div>
+          <div class="adsphere-copy-holder">
+            <div class="adsphere-copy-block">
+              <div class="adsphere-copy-header">
+                <span class="adsphere-copy-title">Headline / Hook</span>
+                <button class="adsphere-btn-copy-sm" id="btn-copy-headline">📋 Copy</button>
+              </div>
+              <div class="adsphere-copy-content" style="font-weight: 600;">${ad.headline || 'No Headline Provided'}</div>
+            </div>
+
+            <div class="adsphere-copy-block">
+              <div class="adsphere-copy-header">
+                <span class="adsphere-copy-title">Primary Ad Copy</span>
+                <button class="adsphere-btn-copy-sm" id="btn-copy-body">📋 Copy</button>
+              </div>
+              <div class="adsphere-copy-content">${ad.body || 'No Primary Text Provided'}</div>
+            </div>
+
+            <div class="adsphere-copy-block">
+              <div class="adsphere-copy-header">
+                <span class="adsphere-copy-title">CTA &amp; Redirection Link</span>
+              </div>
+              <div style="font-size: 12px; color: #a7f3d0; word-break: break-all;">
+                <strong>CTA:</strong> ${ad.cta_text || 'Learn More'}<br>
+                <strong>URL:</strong> <a href="${ad.destinationUrl || '#'}" target="_blank" style="color: #34d399;">${ad.destinationUrl || 'Not available'}</a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="adsphere-actions-bar">
+          <button class="adsphere-btn-action primary" id="btn-dl-sheet">📊 Download Sheet (.xlsx)</button>
+          <button class="adsphere-btn-action" id="btn-dl-doc">📑 Download Doc (.doc)</button>
+          <button class="adsphere-btn-action" id="btn-dl-media">🎬 Download Media (${ad.format})</button>
+          <button class="adsphere-btn-action success" id="btn-dl-bundle">📦 Download All in One</button>
+        </div>
+      </div>
     `;
-    const icon = ad.format === 'Video' ? '▶' : (ad.format === 'Carousel' ? '❐' : '▢');
-    badge.innerHTML = `<span>⚡ ${ad.page_name.slice(0, 16)}</span><span style="opacity:0.6;">•</span><span>${icon} ${ad.aspect_ratio}</span><span style="color:#6fbf8e;">${ad.duration_short}</span>`;
-    card.appendChild(badge);
+
+    modal.querySelector('#modal-btn-close').addEventListener('click', () => modal.remove());
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.remove();
+    });
+
+    const copyBtnH = modal.querySelector('#btn-copy-headline');
+    copyBtnH.addEventListener('click', () => {
+      navigator.clipboard.writeText(ad.headline || '');
+      copyBtnH.textContent = '✔ Copied!';
+      setTimeout(() => copyBtnH.textContent = '📋 Copy', 1800);
+    });
+
+    const copyBtnB = modal.querySelector('#btn-copy-body');
+    copyBtnB.addEventListener('click', () => {
+      navigator.clipboard.writeText(ad.body || '');
+      copyBtnB.textContent = '✔ Copied!';
+      setTimeout(() => copyBtnB.textContent = '📋 Copy', 1800);
+    });
+
+    modal.querySelector('#btn-dl-sheet').addEventListener('click', () => exportSingleAdExcel(ad));
+    modal.querySelector('#btn-dl-doc').addEventListener('click', () => exportSingleAdDoc(ad));
+    modal.querySelector('#btn-dl-media').addEventListener('click', () => downloadSingleAdMedia(ad));
+    modal.querySelector('#btn-dl-bundle').addEventListener('click', () => {
+      exportSingleAdExcel(ad);
+      setTimeout(() => exportSingleAdDoc(ad), 400);
+      setTimeout(() => downloadSingleAdMedia(ad), 800);
+    });
+
+    const mImg = modal.querySelector('img');
+    if (mImg) {
+      mImg.addEventListener('error', () => { mImg.src = '../icons/icon-48.png'; }, { once: true });
+    }
+
+    document.body.appendChild(modal);
+  }
+
+  // Export 1 Ad to Excel (.xlsx)
+  function exportSingleAdExcel(ad) {
+    const brand = ad.page_name || 'Advertiser';
+    const id = ad.id || ad.ad_archive_id;
+    const media = ad.videoUrl || ad.thumbnailUrl || '';
+    const platforms = Array.isArray(ad.platforms) ? ad.platforms.join(', ') : '';
+
+    const row = {
+      'Ad Library ID': id,
+      'Advertiser / Brand': brand,
+      'Instagram Handle': ad.instagram_actor || '',
+      'Facebook Page Link': ad.facebook_page_url || '',
+      'Format': ad.format || 'Image',
+      'Dimensions': ad.dimension_str || '1080x1080',
+      'Aspect Ratio': ad.aspect_ratio || '1:1',
+      'Running Duration (Detail)': ad.duration_detailed || `${ad.active_days || 1} days`,
+      'Running Duration (Days)': ad.active_days || 1,
+      'Duration (Years)': ad.duration_years || 0,
+      'Duration (Months)': ad.duration_months || 0,
+      'Duration (Days)': ad.duration_days || (ad.active_days || 1),
+      'Status': ad.is_active ? 'Active' : 'Inactive',
+      'Start Date': ad.start_date ? ad.start_date.split('T')[0] : '',
+      'Delivery Platforms': platforms,
+      'Headline': ad.headline || '',
+      'Primary Copy': ad.body || '',
+      'Call to Action (CTA)': ad.cta_text || 'Learn More',
+      'Destination Landing Page': ad.destinationUrl || '',
+      'Media Asset Link': media,
+      'Meta Ad Library Link': ad.canonicalUrl || `https://www.facebook.com/ads/library/?id=${id}`,
+      'Captured Date': (ad.captured_at || new Date().toISOString()).split('T')[0]
+    };
+
+    if (window.XLSX) {
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet([row]);
+      XLSX.utils.book_append_sheet(wb, ws, 'Ad_Analysis');
+      XLSX.writeFile(wb, `${brand.replace(/[^a-zA-Z0-9]/g, '_')}_${id}_Analysis.xlsx`);
+    } else {
+      const headers = Object.keys(row);
+      const values = headers.map(h => `"${String(row[h] || '').replace(/"/g, '""')}"`);
+      const csv = '\uFEFF' + headers.join(',') + '\n' + values.join(',');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      triggerBrowserDownload(blob, `${brand.replace(/[^a-zA-Z0-9]/g, '_')}_${id}_Analysis.csv`);
+    }
+  }
+
+  // Export 1 Ad to Executive Word Doc (.doc)
+  function exportSingleAdDoc(ad) {
+    const brand = ad.page_name || 'Advertiser';
+    const id = ad.id || ad.ad_archive_id;
+    const media = ad.videoUrl || ad.thumbnailUrl || '';
+    const platforms = Array.isArray(ad.platforms) ? ad.platforms.join(', ') : '';
+
+    const docHtml = `
+      <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+      <head>
+        <meta charset="utf-8">
+        <title>Ad Intelligence Dossier - ${brand} (${id})</title>
+        <style>
+          body { font-family: 'Segoe UI', Calibri, Arial, sans-serif; margin: 36px; color: #1e293b; background: #ffffff; line-height: 1.5; }
+          .header { border-bottom: 3px solid #059669; padding-bottom: 14px; margin-bottom: 24px; }
+          .title { font-size: 24px; font-weight: bold; color: #0f172a; margin: 0; }
+          .sub { font-size: 13px; color: #64748b; margin-top: 4px; }
+          .spec-table { width: 100%; border-collapse: collapse; margin-bottom: 24px; }
+          .spec-table th, .spec-table td { border: 1px solid #cbd5e1; padding: 10px 12px; font-size: 13px; text-align: left; }
+          .spec-table th { background-color: #f8fafc; font-weight: 600; color: #334155; width: 28%; }
+          .spec-table td { background-color: #ffffff; color: #0f172a; }
+          .section-hdr { font-size: 16px; font-weight: bold; color: #1e293b; margin: 24px 0 10px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }
+          .copy-box { background: #f8fafc; border-left: 4px solid #059669; padding: 14px 18px; border-radius: 4px; font-size: 13px; white-space: pre-wrap; margin-bottom: 18px; }
+          .highlight { color: #059669; font-weight: bold; }
+          .footer { margin-top: 40px; font-size: 11px; color: #94a3b8; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 12px; }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <div class="title">Meta Ads Intelligence Dossier</div>
+          <div class="sub">Advertiser: <strong>${brand}</strong> | Library ID: <strong>${id}</strong> | Generated: ${new Date().toLocaleDateString()}</div>
+        </div>
+
+        <div class="section-hdr">1. Executive Overview &amp; Delivery Parameters</div>
+        <table class="spec-table">
+          <tr><th>Brand / Advertiser</th><td>${brand}</td></tr>
+          <tr><th>Instagram Handle</th><td>${ad.instagram_actor || 'Not specified'}</td></tr>
+          <tr><th>Meta Ad Library ID</th><td>${id} (<a href="${ad.canonicalUrl}">View Live in Meta Ad Library</a>)</td></tr>
+          <tr><th>Status</th><td>${ad.is_active ? 'Active' : 'Inactive'}</td></tr>
+          <tr><th>Running Longevity</th><td class="highlight">${ad.duration_detailed}</td></tr>
+          <tr><th>Start Date</th><td>${ad.start_date ? ad.start_date.split('T')[0] : 'N/A'}</td></tr>
+          <tr><th>Delivery Platforms</th><td>${platforms}</td></tr>
+          <tr><th>Creative Format</th><td>${ad.format}</td></tr>
+          <tr><th>Dimensions &amp; Ratio</th><td>${ad.dimension_str || '1080x1080'} (${ad.aspect_ratio || '1:1'})</td></tr>
+          <tr><th>Call to Action (CTA)</th><td>${ad.cta_text || 'Learn More'}</td></tr>
+          <tr><th>Destination Link</th><td><a href="${ad.destinationUrl || '#'}">${ad.destinationUrl || 'Not available'}</a></td></tr>
+          <tr><th>Media Asset URL</th><td><a href="${media}">Direct Media Link</a></td></tr>
+        </table>
+
+        <div class="section-hdr">2. Creative Ad Copy &amp; Hook Analysis</div>
+        <div style="font-weight: 600; font-size: 13px; margin-bottom: 4px; color: #475569;">Headline / Hook:</div>
+        <div class="copy-box"><strong>${ad.headline || 'No Headline Provided'}</strong></div>
+
+        <div style="font-weight: 600; font-size: 13px; margin-bottom: 4px; color: #475569;">Primary Ad Body Copy:</div>
+        <div class="copy-box">${ad.body || 'No Primary Text Provided'}</div>
+
+        <div class="footer">Generated by AdSphere Intelligence Engine • 100% Local &amp; Private</div>
+      </body>
+      </html>
+    `;
+
+    const blob = new Blob([docHtml], { type: 'application/msword;charset=utf-8' });
+    triggerBrowserDownload(blob, `${brand.replace(/[^a-zA-Z0-9]/g, '_')}_${id}_Intelligence_Report.doc`);
+  }
+
+  // Download Media Asset
+  function downloadSingleAdMedia(ad) {
+    const brand = ad.page_name || 'Brand';
+    const id = ad.id || ad.ad_archive_id;
+    const isVideo = ad.format === 'Video' && ad.videoUrl;
+    const targetUrl = isVideo ? ad.videoUrl : (ad.thumbnailUrl || '');
+    if (!targetUrl) {
+      alert('No media asset URL available for download.');
+      return;
+    }
+    const ext = isVideo ? 'mp4' : 'jpg';
+    const filename = `${brand.replace(/[^a-zA-Z0-9]/g, '_')}_${id}_creative.${ext}`;
+
+    try {
+      chrome.runtime.sendMessage({
+        type: 'DOWNLOAD_MEDIA',
+        url: targetUrl,
+        filename: filename
+      }, (res) => {
+        if (chrome.runtime.lastError || (res && !res.success)) {
+          triggerAnchorDownload(targetUrl, filename);
+        }
+      });
+    } catch (e) {
+      triggerAnchorDownload(targetUrl, filename);
+    }
+  }
+
+  function triggerAnchorDownload(url, filename) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.target = '_blank';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 1000);
+  }
+
+  function triggerBrowserDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      a.remove();
+      URL.revokeObjectURL(url);
+    }, 1200);
   }
 
   function transmitBatch(items) {
@@ -901,19 +1634,82 @@
       chrome.runtime.sendMessage({
         type: 'SAVE_ADS_BATCH',
         ads: items
-      }).catch(() => { });
+      }).catch(() => {});
       chrome.runtime.sendMessage({
         type: 'ss:items',
         items: items,
         status: { seen: capturedAds.size }
-      }).catch(() => { });
-    } catch (e) { }
+      }).catch(() => {});
+    } catch (e) {}
+  }
+
+  function updatePanelState() {
+    if (!panel) return;
+    panel.update({
+      seen: capturedAds.size,
+      selectedCount: selectedAdIds.size,
+      isCapturing: isCapturing,
+      isPaused: isPaused,
+      autoScroll: scroller ? scroller.state : 'off'
+    });
+  }
+
+  function exportSelectedAds(format) {
+    if (selectedAdIds.size === 0) {
+      alert('Please select at least 1 ad using the card checkboxes first.');
+      return;
+    }
+
+    const selectedAds = [];
+    selectedAdIds.forEach(id => {
+      const ad = capturedAds.get(id);
+      if (ad) selectedAds.push(ad);
+    });
+
+    if (selectedAds.length === 0) {
+      alert('Selected ads data is not loaded.');
+      return;
+    }
+
+    if (format === 'sheet') {
+      const rows = selectedAds.map(ad => ({
+        'Ad Library ID': ad.id,
+        'Brand': ad.page_name,
+        'Format': ad.format,
+        'Dimensions': ad.dimension_str,
+        'Running Duration': ad.duration_detailed,
+        'Days Active': ad.active_days,
+        'Headline': ad.headline,
+        'Primary Copy': ad.body,
+        'CTA': ad.cta_text,
+        'Destination URL': ad.destinationUrl,
+        'Media Link': ad.videoUrl || ad.thumbnailUrl,
+        'Meta Ad Link': ad.canonicalUrl
+      }));
+
+      if (window.XLSX) {
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.json_to_sheet(rows);
+        XLSX.utils.book_append_sheet(wb, ws, 'Selected_Ads');
+        XLSX.writeFile(wb, `AdSphere_Selected_${selectedAds.length}_Ads.xlsx`);
+      } else {
+        const headers = Object.keys(rows[0]);
+        const csv = '\uFEFF' + headers.join(',') + '\n' + rows.map(r => headers.map(h => `"${String(r[h] || '').replace(/"/g, '""')}"`).join(',')).join('\n');
+        triggerBrowserDownload(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `AdSphere_Selected_${selectedAds.length}_Ads.csv`);
+      }
+    } else if (format === 'doc') {
+      selectedAds.forEach((ad, idx) => {
+        setTimeout(() => exportSingleAdDoc(ad), idx * 300);
+      });
+    }
   }
 
   function init() {
+    injectInPageStyles();
+
     const probe = {
       seen: () => capturedAds.size,
-      capturing: () => !isPaused
+      capturing: () => isCapturing && !isPaused
     };
 
     scroller = new AutoScroller(probe, () => {
@@ -921,59 +1717,87 @@
     });
 
     panel = new SavedSortedPanel({
-      onPauseResume: () => {
-        isPaused = !isPaused;
-        if (isPaused) scroller.stop('off');
+      onToggleCapture: () => {
+        if (!isCapturing) {
+          isCapturing = true;
+          isPaused = false;
+          const newItems = scrapeAdsFromDOM();
+          if (newItems.length > 0) transmitBatch(newItems);
+          if (scanInterval) clearInterval(scanInterval);
+          scanInterval = setInterval(() => {
+            if (isCapturing && !isPaused) {
+              const items = scrapeAdsFromDOM();
+              if (items.length > 0) transmitBatch(items);
+              updatePanelState();
+            }
+          }, 1200);
+        } else if (isPaused) {
+          isPaused = false;
+        } else {
+          isPaused = true;
+          scroller.stop('off');
+        }
         updatePanelState();
       },
       onAutoScroll: () => {
         if (scroller.state === 'on') {
           scroller.stop('off');
         } else {
+          isCapturing = true;
           isPaused = false;
           scroller.start();
         }
         updatePanelState();
       },
-      onFinish: () => {
-        scroller.stop('off');
-        chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD' });
-      },
       onOpenDashboard: () => {
         chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD' });
       },
+      onExportSelectedSheet: () => exportSelectedAds('sheet'),
+      onExportSelectedDoc: () => exportSelectedAds('doc'),
+      onClearSelection: () => {
+        selectedAdIds.clear();
+        document.querySelectorAll('.adsphere-card-checkbox').forEach(c => c.checked = false);
+        document.querySelectorAll('.adsphere-card-selected').forEach(c => c.classList.remove('adsphere-card-selected'));
+        updatePanelState();
+      },
       onReset: () => {
+        isCapturing = false;
         isPaused = false;
         scroller.stop('off');
+        if (scanInterval) {
+          clearInterval(scanInterval);
+          scanInterval = null;
+        }
         capturedAds.clear();
+        selectedAdIds.clear();
+        graphqlCatalog.clear();
+
+        document.querySelectorAll('.adsphere-card-checkbox').forEach(c => c.checked = false);
+        document.querySelectorAll('.adsphere-card-selected').forEach(c => c.classList.remove('adsphere-card-selected'));
+
         chrome.runtime.sendMessage({ type: 'CLEAR_STORED_ADS' });
         chrome.runtime.sendMessage({ type: 'ss:clear' });
+
         updatePanelState();
       }
     });
 
-    scanInterval = setInterval(() => {
-      const newItems = scrapeAdsFromDOM();
-      if (newItems.length > 0) {
-        transmitBatch(newItems);
-        updatePanelState();
-      }
-    }, 1200);
-
-    const initial = scrapeAdsFromDOM();
-    if (initial.length > 0) {
-      transmitBatch(initial);
+    setTimeout(() => {
+      scrapeAdsFromDOM();
       updatePanelState();
-    }
-  }
+    }, 1000);
 
-  function updatePanelState() {
-    if (!panel) return;
-    panel.update({
-      seen: capturedAds.size,
-      state: isPaused ? 'paused' : 'running',
-      autoScroll: scroller ? scroller.state : 'off'
-    });
+    window.addEventListener('scroll', () => {
+      if (isCapturing && !isPaused) {
+        const items = scrapeAdsFromDOM();
+        if (items.length > 0) {
+          transmitBatch(items);
+          updatePanelState();
+        }
+      } else {
+        scrapeAdsFromDOM();
+      }
+    }, { passive: true });
   }
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -982,7 +1806,16 @@
       return true;
     }
     if (msg.type === 'ss:reset-session' || msg.type === 'CLEAR_STORED_ADS') {
+      isCapturing = false;
+      isPaused = false;
+      if (scanInterval) {
+        clearInterval(scanInterval);
+        scanInterval = null;
+      }
+      if (scroller) scroller.stop('off');
       capturedAds.clear();
+      selectedAdIds.clear();
+      graphqlCatalog.clear();
       updatePanelState();
       sendResponse({ ok: true });
       return true;
