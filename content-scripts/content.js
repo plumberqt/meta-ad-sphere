@@ -11,15 +11,23 @@
   window.__ADSPHERE_CONTENT_LOADED__ = true;
 
   // State Management
+  const IS_GOOGLE_ADS = typeof location !== 'undefined' && location.hostname.includes('adstransparency.google.com');
   let isCapturing = false;
   let isPaused = false;
+  let sessionEpoch = 0;
+  let lastKnownUrl = location.href;
   const capturedAds = new Map();
+  const dismissedIds = new Set();
   const selectedAdIds = new Set();
   const graphqlCatalog = new Map(); // Enrichment cache; does NOT increment count
+  const enrichedAttempted = new Set();
 
   let panel = null;
   let scroller = null;
   let scanInterval = null;
+  let routeWatchInterval = null;
+  let domObserver = null;
+  let observerTimer = null;
 
   // In-Page Global Styles for Injected Card Elements & Analysis Modal
   function injectInPageStyles() {
@@ -707,9 +715,13 @@
           toggleBtn.textContent = '⏸ Pause';
           toggleBtn.className = 'b';
           if (hintEl) {
-            hintEl.textContent = state.autoScroll === 'on'
-              ? 'Auto-scrolling and capturing ads...'
-              : 'Tracking ads. Scroll gently or click Auto-scroll.';
+            if (state.autoScroll === 'on') {
+              hintEl.textContent = 'Auto-scrolling and capturing ads...';
+            } else if ((state.seen || 0) === 0 && (state.dismissedCount || 0) > 0) {
+              hintEl.textContent = 'Fresh session active. Scroll or click Auto-scroll for new ads.';
+            } else {
+              hintEl.textContent = 'Tracking ads. Scroll gently or click Auto-scroll.';
+            }
           }
         }
       }
@@ -734,28 +746,35 @@
     }
   }
 
-  // Organic auto-scroller
+  // Organic auto-scroller (supports window and internal scrollable SPA containers)
   class AutoScroller {
     constructor(probe, onChange) {
       this.probe = probe;
       this.onChange = onChange;
       this.timer = null;
+      this.postTickTimer = null;
       this.idleRounds = 0;
       this.lastHeight = -1;
       this.lastSeen = -1;
+      this.lastDomCount = -1;
       this._state = 'off';
     }
 
     get state() { return this._state; }
 
-    start() {
-      if (this._state === 'on') return;
-      this._state = 'on';
+    resetIdle() {
       this.idleRounds = 0;
       this.lastHeight = -1;
       this.lastSeen = -1;
+      this.lastDomCount = -1;
+    }
+
+    start() {
+      if (this._state === 'on') return;
+      this._state = 'on';
+      this.resetIdle();
       this.onChange(this._state);
-      this.schedule(400);
+      this.schedule(250);
     }
 
     stop(reason = 'off') {
@@ -763,23 +782,68 @@
         clearTimeout(this.timer);
         this.timer = null;
       }
+      if (this.postTickTimer) {
+        clearTimeout(this.postTickTimer);
+        this.postTickTimer = null;
+      }
       if (this._state !== reason) {
         this._state = reason;
         this.onChange(this._state);
       }
     }
 
+    findScrollContainer() {
+      const rootEl = document.scrollingElement || document.documentElement || document.body;
+      const winCanScroll = rootEl && (rootEl.scrollHeight - window.innerHeight) > 80;
+      let bestEl = null;
+      let bestGap = 0;
+
+      const candidates = document.querySelectorAll('main, [role="main"], mat-sidenav-content, div');
+      const limit = Math.min(candidates.length, 300);
+      for (let i = 0; i < limit; i++) {
+        const el = candidates[i];
+        const gap = el.scrollHeight - el.clientHeight;
+        if (gap <= 120 || el.clientHeight < 250) continue;
+        const style = window.getComputedStyle(el);
+        if (style.overflowY === 'auto' || style.overflowY === 'scroll') {
+          if (gap > bestGap) {
+            bestGap = gap;
+            bestEl = el;
+          }
+        }
+      }
+
+      if (!winCanScroll && bestEl) return bestEl;
+      if (bestEl && bestGap > (rootEl ? rootEl.scrollHeight - window.innerHeight : 0) + 120) {
+        return bestEl;
+      }
+      return null;
+    }
+
     tick() {
       this.timer = null;
       if (this._state !== 'on') return;
 
-      const scrollHeight = document.documentElement.scrollHeight || document.body.scrollHeight || 0;
-      const scrollPos = window.scrollY || window.pageYOffset || 0;
-      const viewportHeight = window.innerHeight;
+      const innerContainer = this.findScrollContainer();
+      const scrollHeight = innerContainer
+        ? innerContainer.scrollHeight
+        : (document.documentElement.scrollHeight || document.body.scrollHeight || 0);
+      const scrollPos = innerContainer
+        ? innerContainer.scrollTop
+        : (window.scrollY || window.pageYOffset || 0);
+      const viewportHeight = innerContainer
+        ? innerContainer.clientHeight
+        : window.innerHeight;
       const isNearBottom = (scrollPos + viewportHeight) >= (scrollHeight - 180);
       const seenCount = this.probe.seen();
+      const domCount = this.probe.domCount ? this.probe.domCount() : seenCount;
 
-      if (isNearBottom && scrollHeight === this.lastHeight && seenCount === this.lastSeen) {
+      if (
+        isNearBottom &&
+        scrollHeight === this.lastHeight &&
+        seenCount === this.lastSeen &&
+        domCount === this.lastDomCount
+      ) {
         this.idleRounds++;
       } else {
         this.idleRounds = 0;
@@ -787,19 +851,34 @@
 
       this.lastHeight = scrollHeight;
       this.lastSeen = seenCount;
+      this.lastDomCount = domCount;
 
-      if (this.idleRounds >= 7) {
+      if (this.idleRounds >= 8) {
+        if (this.probe.onScrollStep) this.probe.onScrollStep();
         return this.stop('ended');
       }
 
-      if (isNearBottom) {
-        window.scrollBy({ top: 220, behavior: 'smooth' });
+      const step = isNearBottom
+        ? 260
+        : Math.round(viewportHeight * (0.58 + Math.random() * 0.24));
+
+      if (innerContainer) {
+        innerContainer.scrollBy({ top: step, behavior: 'smooth' });
       } else {
-        const step = Math.round(viewportHeight * (0.55 + Math.random() * 0.25));
         window.scrollBy({ top: step, behavior: 'smooth' });
       }
 
-      const delay = Math.round(1200 + Math.random() * 900);
+      if (this.probe.onScrollStep) {
+        if (this.postTickTimer) clearTimeout(this.postTickTimer);
+        this.postTickTimer = setTimeout(() => {
+          this.postTickTimer = null;
+          if (this._state === 'on' && this.probe.onScrollStep) {
+            this.probe.onScrollStep();
+          }
+        }, 480);
+      }
+
+      const delay = Math.round(1150 + Math.random() * 750);
       this.schedule(delay);
     }
 
@@ -876,7 +955,7 @@
   }
 
   window.addEventListener('message', (e) => {
-    if (e.data && e.data.type === 'ADSPHERE_ADS_CAPTURED' && e.data.newAds) {
+    if (e.data && (e.data.type === 'ADSPHERE_ADS_CAPTURED' || e.data.type === 'ADSORTED_ADS_CAPTURED' || e.data.type === 'AD_SNIFFER_CAPTURED') && e.data.newAds) {
       cacheGraphqlAds(e.data.newAds);
     }
   });
@@ -887,9 +966,13 @@
     }
   });
 
-  // DOM Scraper: Identifies real cards rendered in the grid
-  function scrapeAdsFromDOM() {
-    const newAds = [];
+  window.addEventListener('AD_SNIFFER_CAPTURED', (e) => {
+    if (e.detail && e.detail.newAds) {
+      cacheGraphqlAds(e.detail.newAds);
+    }
+  });
+
+  function findMetaCandidateNodes() {
     const candidateNodes = new Map();
 
     const idLinks = Array.from(document.querySelectorAll('a[href*="id="]'));
@@ -915,76 +998,343 @@
       }
     }
 
-    candidateNodes.forEach((linkEl, id) => {
-      let card = linkEl;
-      let bestCard = null;
+    return candidateNodes;
+  }
 
-      for (let depth = 0; card && depth < 10; depth++) {
-        card = card.parentElement;
-        if (!card) break;
+  function findGoogleCandidateNodes() {
+    const candidateNodes = new Map();
 
-        const hasMedia = card.querySelector('img, video, [role="img"]');
-        const hasText = card.querySelectorAll('span, div, p').length > 5;
-        const rect = card.getBoundingClientRect();
+    // 1. Anchors pointing to /creative/CR...
+    document.querySelectorAll('a[href*="/creative/CR"]').forEach(link => {
+      const href = link.getAttribute('href') || '';
+      const match = href.match(/\/creative\/(CR\w+)/);
+      if (match && match[1]) {
+        candidateNodes.set(match[1], link);
+      }
+    });
 
-        if (hasMedia && hasText && rect.height > 240 && rect.width > 200) {
-          bestCard = card;
-          if (card.parentElement && (card.parentElement.children.length > 1)) {
+    // 2. Custom components / data attributes inside Google Ads Transparency grids
+    document.querySelectorAll('creative-preview, [data-creative-id], priority-creative-grid creative, [role="listitem"]').forEach(el => {
+      let id = el.getAttribute('data-creative-id') || '';
+      if (!id) {
+        const innerLink = el.querySelector('a[href*="/creative/CR"]') || el.closest('a[href*="/creative/CR"]');
+        const m = (innerLink?.getAttribute('href') || '').match(/\/creative\/(CR\w+)/);
+        if (m && m[1]) id = m[1];
+      }
+      if (!id) {
+        const html = el.innerHTML || '';
+        for (const [rpcId, rpcAd] of graphqlCatalog.entries()) {
+          if (candidateNodes.has(rpcId) || rpcAd.source !== 'google') continue;
+          const imgToken = (rpcAd.thumbnailUrl || '').match(/simgad\/(\d+)|ytimg\.com\/vi\/([\w-]{6,})/);
+          if (imgToken && html.includes(imgToken[1] || imgToken[2])) {
+            id = rpcId;
+            break;
+          }
+          if (rpcAd.google_preview_url && html.includes(rpcAd.google_preview_url.slice(0, 60))) {
+            id = rpcId;
             break;
           }
         }
       }
+      if (id && !candidateNodes.has(id)) {
+        candidateNodes.set(id, el);
+      }
+    });
 
-      const targetCard = bestCard || card;
+    return candidateNodes;
+  }
+
+  function findCandidateNodes() {
+    return IS_GOOGLE_ADS ? findGoogleCandidateNodes() : findMetaCandidateNodes();
+  }
+
+  function collectVisibleDomIds() {
+    return Array.from(findCandidateNodes().keys());
+  }
+
+  function requestGoogleEnrichment(adData, targetCard) {
+    if (!adData || !adData.id || enrichedAttempted.has(adData.id)) return;
+    if (!adData.google_preview_url && !/simgad/.test(adData.thumbnailUrl || '')) return;
+    enrichedAttempted.add(adData.id);
+    const activeEpoch = sessionEpoch;
+
+    try {
+      chrome.runtime.sendMessage({
+        type: 'FETCH_GOOGLE_PREVIEW',
+        url: adData.google_preview_url || '',
+        image: adData.thumbnailUrl || ''
+      }, (res) => {
+        if (!res || !res.ok || activeEpoch !== sessionEpoch) return;
+        let changed = false;
+        const applyFields = (obj) => {
+          if (!obj) return;
+          if (res.headline && (!obj.headline || obj.headline === obj.page_name || obj.headline.includes(obj.domain || '___'))) {
+            obj.headline = res.headline;
+            obj.hook = res.headline.slice(0, 150);
+            changed = true;
+          }
+          if (res.description && (!obj.body || res.body.length < res.description.length)) {
+            obj.body = res.description;
+            changed = true;
+          }
+          if (res.visurl && !obj.domain) {
+            obj.domain = res.visurl;
+            obj.destinationUrl = res.visurl.startsWith('http') ? res.visurl : `https://${res.visurl}`;
+            obj.link_url = obj.destinationUrl;
+            changed = true;
+          }
+          if (res.cta && (!obj.cta_text || obj.cta_text === 'Learn More')) {
+            obj.cta_text = res.cta;
+            changed = true;
+          }
+          if (res.videoId && !obj.videoId) {
+            obj.videoId = res.videoId;
+            obj.youtubeUrl = `https://www.youtube.com/watch?v=${res.videoId}`;
+            obj.format = 'Video';
+            obj.mediaType = 'video';
+            if (!obj.platforms.includes('youtube')) obj.platforms.push('youtube');
+            if (!obj.thumbnailUrl) obj.thumbnailUrl = `https://i.ytimg.com/vi/${res.videoId}/hqdefault.jpg`;
+            changed = true;
+          }
+          if (res.image && !obj.thumbnailUrl) {
+            obj.thumbnailUrl = res.image;
+            obj.preview_url = res.image;
+            if (!obj.images.includes(res.image)) obj.images.unshift(res.image);
+            if (obj.format === 'Text') {
+              obj.format = 'Image';
+              obj.mediaType = 'single_post';
+            }
+            changed = true;
+          }
+        };
+
+        applyFields(adData);
+        const existing = capturedAds.get(adData.id);
+        if (existing) {
+          applyFields(existing);
+          if (changed) {
+            capturedAds.set(adData.id, existing);
+            transmitBatch([existing]);
+          }
+        }
+        if (changed && targetCard && targetCard.isConnected) {
+          annotateCard(targetCard, existing || adData);
+        }
+      });
+    } catch (_) {}
+  }
+
+  function extractDataFromGoogleCard(id, card) {
+    const rpc = graphqlCatalog.get(id);
+    const linkEl = card.matches?.('a[href*="/advertiser/"]') ? card : card.querySelector('a[href*="/advertiser/"]');
+    const advMatch = (linkEl?.getAttribute('href') || location.pathname).match(/\/advertiser\/(AR\w+)/);
+    const advId = (advMatch && advMatch[1]) || rpc?.page_id || '';
+    const reg = new URLSearchParams(location.search).get('region') || '';
+    const regQ = reg && reg !== 'anywhere' ? `?region=${encodeURIComponent(reg)}` : '';
+
+    const pageHeader = document.querySelector('advertiser-page .advertiser-name, .advertiser-header h1, main h1, [data-testid="advertiser-name"]');
+    let pageName = (rpc?.page_name && rpc.page_name !== advId) ? rpc.page_name : '';
+    if (!pageName && pageHeader) pageName = pageHeader.textContent.trim();
+    if (!pageName) pageName = new URLSearchParams(location.search).get('domain') || rpc?.domain || 'Google Advertiser';
+
+    const imgEl = Array.from(card.querySelectorAll('img')).find(im => {
+      const src = im.currentSrc || im.src || '';
+      return src && !src.startsWith('data:image/svg') && (im.clientWidth === 0 || im.clientWidth > 40);
+    });
+    const vidEl = card.querySelector('video');
+    const iframeEl = card.querySelector('iframe[src]');
+    const iframeSrc = iframeEl ? iframeEl.getAttribute('src') || '' : '';
+
+    let format = rpc?.format || (vidEl ? 'Video' : (imgEl ? 'Image' : 'Text'));
+    let mediaType = format === 'Video' ? 'video' : (format === 'Text' ? 'text' : 'single_post');
+    let thumbnailUrl = rpc?.thumbnailUrl || (imgEl ? (imgEl.currentSrc || imgEl.src) : '') || (vidEl?.poster || '');
+    let videoUrl = rpc?.videoUrl || (vidEl ? (vidEl.currentSrc || vidEl.src || '') : '');
+
+    let width = imgEl ? (imgEl.naturalWidth || imgEl.clientWidth || 1080) : (format === 'Video' ? 1280 : 1080);
+    let height = imgEl ? (imgEl.naturalHeight || imgEl.clientHeight || 1080) : (format === 'Video' ? 720 : 1080);
+    if (!width || !height) { width = 1080; height = 1080; }
+    const ratioVal = width / height;
+    const aspectRatio = Math.abs(ratioVal - 16 / 9) < 0.2 ? '16:9' : (Math.abs(ratioVal - 9 / 16) < 0.2 ? '9:16' : (Math.abs(ratioVal - 4 / 5) < 0.15 ? '4:5' : '1:1'));
+    const aspectLabel = format === 'Video' ? `${aspectRatio} Video` : (format === 'Text' ? 'Search Text Ad' : `${aspectRatio} Display`);
+
+    const textLines = Array.from(card.querySelectorAll('span, div, p'))
+      .filter(el => el.children.length === 0)
+      .map(el => el.textContent.trim())
+      .filter(t => t && t.length > 3 && !/^(Shown on|Last shown|Format|Verified|Report ad|Sponsored)/i.test(t));
+
+    const domain = rpc?.domain || (textLines.find(t => /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(t)) || '').toLowerCase();
+    const headline = rpc?.headline || textLines[0] || (domain ? `${pageName} — ${domain}` : pageName);
+    const bodyText = rpc?.body || textLines.slice(0, 4).join(' • ') || '';
+    const googlePreviewUrl = rpc?.google_preview_url || (/content\.js|displayads-formats|\/ads\/preview\//i.test(iframeSrc) ? iframeSrc : '');
+
+    const activeDays = rpc?.active_days || 1;
+    const startDate = rpc?.start_date || new Date().toISOString();
+    const isActive = rpc?.is_active !== undefined ? rpc.is_active : true;
+    const durationInfo = parseDuration(startDate, rpc?.end_date || null, isActive);
+
+    return {
+      source: 'google',
+      channel: 'Google Ads',
+      ad_archive_id: String(id),
+      id: String(id),
+      page_name: pageName,
+      page_id: advId,
+      domain,
+      page_avatar: '',
+      page_profile_picture_url: '',
+      instagram_actor: domain || '',
+      facebook_page_url: advId ? `https://adstransparency.google.com/advertiser/${advId}${regQ}` : location.href,
+      advertiser_url: advId ? `https://adstransparency.google.com/advertiser/${advId}${regQ}` : location.href,
+      format,
+      mediaType,
+      dimensions: { width, height },
+      dimension_str: format === 'Text' ? 'Text Search' : `${width}x${height}`,
+      aspect_ratio: aspectRatio,
+      aspect_label: aspectLabel,
+      platforms: rpc?.platforms || (format === 'Video' ? ['google', 'youtube'] : ['google']),
+      publisher_platforms: rpc?.publisher_platforms || ['google'],
+      thumbnailUrl,
+      preview_url: thumbnailUrl,
+      google_preview_url: googlePreviewUrl,
+      videoUrl,
+      videoId: rpc?.videoId || '',
+      youtubeUrl: rpc?.youtubeUrl || '',
+      images: thumbnailUrl ? [thumbnailUrl] : (rpc?.images || []),
+      videos: [],
+      cards: [],
+      headline,
+      body: bodyText,
+      caption: domain || headline,
+      hook: (headline || bodyText || pageName).slice(0, 140),
+      link_url: domain ? `https://${domain}` : '',
+      destinationUrl: domain ? `https://${domain}` : '',
+      cta_text: rpc?.cta_text || 'Learn More',
+      start_date: startDate,
+      end_date: rpc?.end_date || null,
+      is_active: isActive,
+      ...durationInfo,
+      active_days: Math.max(activeDays, durationInfo.active_days),
+      captured_at: new Date().toISOString(),
+      canonicalUrl: rpc?.canonicalUrl || `https://adstransparency.google.com/advertiser/${advId}/creative/${id}${regQ}`
+    };
+  }
+
+  // DOM Scraper: Identifies real cards rendered in Meta or Google Ads grids
+  function scrapeAdsFromDOM() {
+    const newAds = [];
+    const updatedAds = [];
+    const candidateNodes = findCandidateNodes();
+
+    candidateNodes.forEach((linkEl, id) => {
+      let targetCard = null;
+
+      if (IS_GOOGLE_ADS) {
+        targetCard = linkEl.closest('creative-preview, [data-creative-id], priority-creative-grid creative, [role="listitem"]') || linkEl;
+        if (targetCard === linkEl && linkEl.tagName === 'A') {
+          let p = linkEl;
+          for (let d = 0; p && d < 5; d++) {
+            const rect = p.getBoundingClientRect();
+            if (rect.height > 100 && rect.width > 120) {
+              targetCard = p;
+              if (p.parentElement && p.parentElement.children.length > 1) break;
+            }
+            p = p.parentElement;
+          }
+        }
+      } else {
+        let card = linkEl;
+        let bestCard = null;
+
+        for (let depth = 0; card && depth < 10; depth++) {
+          card = card.parentElement;
+          if (!card) break;
+
+          const hasMedia = card.querySelector('img, video, [role="img"]');
+          const hasText = card.querySelectorAll('span, div, p').length > 5;
+          const rect = card.getBoundingClientRect();
+
+          if (hasMedia && hasText && rect.height > 240 && rect.width > 200) {
+            bestCard = card;
+            if (card.parentElement && (card.parentElement.children.length > 1)) {
+              break;
+            }
+          }
+        }
+        targetCard = bestCard || card;
+      }
+
       if (!targetCard) return;
 
-      const adData = extractDataFromCard(id, targetCard);
+      const adData = IS_GOOGLE_ADS ? extractDataFromGoogleCard(id, targetCard) : extractDataFromCard(id, targetCard);
       if (adData) {
         const gql = graphqlCatalog.get(id);
         if (gql) {
-          if (gql.videoUrl) { adData.videoUrl = gql.videoUrl; adData.format = 'Video'; }
+          if (gql.videoUrl) { adData.videoUrl = gql.videoUrl; adData.format = 'Video'; adData.mediaType = 'video'; }
           if (gql.thumbnailUrl && (!adData.thumbnailUrl || adData.thumbnailUrl === adData.page_avatar)) {
             adData.thumbnailUrl = gql.thumbnailUrl;
+            adData.preview_url = gql.thumbnailUrl;
           }
           if (gql.body && gql.body.length > (adData.body || '').length) {
             adData.body = gql.body;
           }
-          if (gql.headline && !adData.headline) {
+          if (gql.headline && (!adData.headline || adData.headline === adData.page_name)) {
             adData.headline = gql.headline;
           }
-          if (gql.cards && Array.isArray(gql.cards)) {
+          if (gql.cards && Array.isArray(gql.cards) && gql.cards.length > 0) {
             adData.cards = gql.cards;
-            adData.format = 'Carousel';
+            if (gql.cards.length > 1) {
+              adData.format = 'Carousel';
+              adData.mediaType = 'carousel';
+            }
           }
         }
 
-        // Count and default select if capturing is active
-        if (isCapturing && !isPaused) {
+        if (IS_GOOGLE_ADS) {
+          requestGoogleEnrichment(adData, targetCard);
+        }
+
+        // Count and default select if capturing is active & card was not dismissed by Reset
+        if (isCapturing && !isPaused && !dismissedIds.has(id)) {
           const existing = capturedAds.get(id);
           if (!existing) {
             capturedAds.set(id, adData);
             selectedAdIds.add(id); // Selected by default
             newAds.push(adData);
           } else {
-            // Update enriched fields if needed
             let updated = false;
             if (!existing.videoUrl && adData.videoUrl) {
               existing.videoUrl = adData.videoUrl;
               existing.format = 'Video';
+              existing.mediaType = 'video';
               updated = true;
             }
             if ((!existing.thumbnailUrl || existing.thumbnailUrl === existing.page_avatar) && adData.thumbnailUrl && adData.thumbnailUrl !== adData.page_avatar) {
               existing.thumbnailUrl = adData.thumbnailUrl;
+              existing.preview_url = adData.thumbnailUrl;
               updated = true;
             }
-            if (updated) capturedAds.set(id, existing);
+            if ((!existing.body || existing.body.length < (adData.body || '').length) && adData.body) {
+              existing.body = adData.body;
+              updated = true;
+            }
+            if ((!existing.headline || existing.headline === existing.page_name) && adData.headline) {
+              existing.headline = adData.headline;
+              updated = true;
+            }
+            if (updated) {
+              capturedAds.set(id, existing);
+              updatedAds.push(existing);
+            }
           }
         }
 
-        // Always annotate DOM card (places Sleek Capsule Badge + Checkbox + Analyze It button)
         annotateCard(targetCard, adData);
       }
     });
+
+    if (updatedAds.length > 0 && newAds.length === 0 && isCapturing && !isPaused) {
+      transmitBatch(updatedAds);
+    }
 
     return newAds;
   }
@@ -1172,6 +1522,8 @@
     const durationInfo = parseDuration(startDate, null, isActive);
 
     return {
+      source: 'meta',
+      channel: 'Meta Ads',
       ad_archive_id: String(id),
       id: String(id),
       page_name: pageName,
@@ -1215,7 +1567,8 @@
     // 1. Sleek Right-Side Pill Capsule Badge with Selector
     let badge = card.querySelector('.adsphere-badge');
     const isSelected = selectedAdIds.has(ad.id);
-    const icon = ad.format === 'Video' ? '▶' : (ad.format === 'Carousel' ? '❐' : '▢');
+    const icon = ad.format === 'Video' ? '▶' : (ad.format === 'Carousel' ? '❐' : (ad.format === 'Text' ? 'Aa' : '▢'));
+    const channelPrefix = ad.source === 'google' ? 'G' : '⚡';
 
     if (!badge) {
       badge = document.createElement('div');
@@ -1223,7 +1576,7 @@
       badge.title = 'Select ad / Quick specs';
       badge.innerHTML = `
         <input type="checkbox" class="adsphere-card-checkbox" data-ad-id="${ad.id}" ${isSelected ? 'checked' : ''} title="Select / Deselect this ad">
-        <span class="badge-brand">⚡ ${ad.page_name.slice(0, 16)}</span>
+        <span class="badge-brand">${channelPrefix} ${ad.page_name.slice(0, 16)}</span>
         <span style="opacity: 0.5;">•</span>
         <span class="badge-ratio">${icon} ${ad.aspect_ratio}</span>
         <span class="badge-dur" style="color: #34d399; font-weight: 600;">${ad.duration_short}</span>
@@ -1304,7 +1657,9 @@
     const isVideo = ad.format === 'Video' && ad.videoUrl;
     const mediaHtml = isVideo
       ? `<video src="${ad.videoUrl}" poster="${ad.thumbnailUrl || ''}" controls autoplay muted playsinline></video>`
-      : `<img src="${ad.thumbnailUrl || ad.preview_url || '../icons/icon-48.png'}" alt="Ad Creative">`;
+      : (ad.thumbnailUrl || ad.preview_url)
+        ? `<img src="${ad.thumbnailUrl || ad.preview_url}" alt="Ad Creative">`
+        : `<div style="padding:20px;text-align:center;color:#94a3b8;font-size:12.5px;line-height:1.5;"><div style="font-weight:700;color:#fff;margin-bottom:6px;">${ad.source === 'google' ? 'Google Text / Search Ad' : 'No Visual Preview'}</div>${ad.headline || ad.body || ad.domain || ''}</div>`;
 
     modal.innerHTML = `
       <div class="adsphere-modal-card">
@@ -1312,8 +1667,8 @@
           <div class="adsphere-modal-brand-wrap">
             <img class="adsphere-modal-avatar" src="${ad.page_avatar || '../icons/icon-32.png'}" alt="${ad.page_name}">
             <div>
-              <div class="adsphere-modal-title">${ad.page_name || 'Advertiser'}</div>
-              <div class="adsphere-modal-sub">${ad.instagram_actor || ''} • Library ID: ${ad.id}</div>
+              <div class="adsphere-modal-title">${ad.page_name || 'Advertiser'} <span style="font-size:11px;font-weight:600;padding:2px 7px;border-radius:9999px;background:${ad.source === 'google' ? '#0284c7' : '#059669'};color:#fff;margin-left:6px;">${ad.channel || 'Meta Ads'}</span></div>
+              <div class="adsphere-modal-sub">${ad.instagram_actor || ad.domain || ''} • Library ID: ${ad.id}</div>
             </div>
           </div>
           <button class="adsphere-modal-close-btn" id="modal-btn-close" title="Close">✕</button>
@@ -1582,13 +1937,10 @@
     if (!items || items.length === 0) return;
     try {
       chrome.runtime.sendMessage({
-        type: 'SAVE_ADS_BATCH',
-        ads: items
-      }).catch(() => {});
-      chrome.runtime.sendMessage({
         type: 'ss:items',
         items: items,
-        status: { seen: capturedAds.size }
+        status: { seen: capturedAds.size },
+        epoch: sessionEpoch
       }).catch(() => {});
     } catch (e) {}
   }
@@ -1598,10 +1950,79 @@
     panel.update({
       seen: capturedAds.size,
       selectedCount: selectedAdIds.size,
+      dismissedCount: dismissedIds.size,
       isCapturing: isCapturing,
       isPaused: isPaused,
       autoScroll: scroller ? scroller.state : 'off'
     });
+  }
+
+  function scanAndTransmit() {
+    if (!isCapturing || isPaused) {
+      scrapeAdsFromDOM();
+      return;
+    }
+    const items = scrapeAdsFromDOM();
+    if (items.length > 0) {
+      transmitBatch(items);
+    }
+    updatePanelState();
+  }
+
+  function ensureCaptureLoopRunning() {
+    if (!scanInterval) {
+      scanInterval = setInterval(() => {
+        if (isCapturing && !isPaused) {
+          scanAndTransmit();
+        }
+      }, 900);
+    }
+    scanAndTransmit();
+  }
+
+  function performReset({ syncBackground = true, nextEpoch = null } = {}) {
+    isCapturing = false;
+    isPaused = false;
+    if (scroller) {
+      scroller.stop('off');
+      scroller.resetIdle();
+    }
+    if (scanInterval) {
+      clearInterval(scanInterval);
+      scanInterval = null;
+    }
+
+    // Snapshot pre-reset captured + currently visible DOM IDs so next Start Capture starts at 0 cleanly
+    capturedAds.forEach((_, id) => dismissedIds.add(String(id)));
+    collectVisibleDomIds().forEach((id) => dismissedIds.add(String(id)));
+
+    capturedAds.clear();
+    selectedAdIds.clear();
+    graphqlCatalog.clear();
+    enrichedAttempted.clear();
+
+    window.postMessage({ type: 'AD_SNIFFER_RESET' }, '*');
+
+    document.querySelectorAll('.adsphere-card-checkbox').forEach(c => { c.checked = false; });
+    document.querySelectorAll('.adsphere-card-selected').forEach(c => c.classList.remove('adsphere-card-selected'));
+
+    if (typeof nextEpoch === 'number' && nextEpoch > sessionEpoch) {
+      sessionEpoch = nextEpoch;
+    } else {
+      sessionEpoch += 1;
+    }
+
+    if (syncBackground) {
+      try {
+        chrome.runtime.sendMessage({ type: 'ss:clear', epoch: sessionEpoch }, (res) => {
+          if (res && typeof res.epoch === 'number' && res.epoch > sessionEpoch) {
+            sessionEpoch = res.epoch;
+          }
+        });
+      } catch (_) {}
+    }
+
+    updatePanelState();
   }
 
   function exportSelectedAds(format) {
@@ -1657,9 +2078,23 @@
   function init() {
     injectInPageStyles();
 
+    try {
+      chrome.runtime.sendMessage({ type: 'ss:get-epoch' }, (res) => {
+        if (res && typeof res.epoch === 'number' && res.epoch > sessionEpoch) {
+          sessionEpoch = res.epoch;
+        }
+      });
+    } catch (_) {}
+
     const probe = {
       seen: () => capturedAds.size,
-      capturing: () => isCapturing && !isPaused
+      domCount: () => collectVisibleDomIds().length,
+      capturing: () => isCapturing && !isPaused,
+      onScrollStep: () => {
+        if (isCapturing && !isPaused) {
+          scanAndTransmit();
+        }
+      }
     };
 
     scroller = new AutoScroller(probe, () => {
@@ -1671,18 +2106,10 @@
         if (!isCapturing) {
           isCapturing = true;
           isPaused = false;
-          const newItems = scrapeAdsFromDOM();
-          if (newItems.length > 0) transmitBatch(newItems);
-          if (scanInterval) clearInterval(scanInterval);
-          scanInterval = setInterval(() => {
-            if (isCapturing && !isPaused) {
-              const items = scrapeAdsFromDOM();
-              if (items.length > 0) transmitBatch(items);
-              updatePanelState();
-            }
-          }, 1200);
+          ensureCaptureLoopRunning();
         } else if (isPaused) {
           isPaused = false;
+          ensureCaptureLoopRunning();
         } else {
           isPaused = true;
           scroller.stop('off');
@@ -1695,6 +2122,7 @@
         } else {
           isCapturing = true;
           isPaused = false;
+          ensureCaptureLoopRunning();
           scroller.start();
         }
         updatePanelState();
@@ -1726,24 +2154,7 @@
         updatePanelState();
       },
       onReset: () => {
-        isCapturing = false;
-        isPaused = false;
-        scroller.stop('off');
-        if (scanInterval) {
-          clearInterval(scanInterval);
-          scanInterval = null;
-        }
-        capturedAds.clear();
-        selectedAdIds.clear();
-        graphqlCatalog.clear();
-
-        document.querySelectorAll('.adsphere-card-checkbox').forEach(c => c.checked = false);
-        document.querySelectorAll('.adsphere-card-selected').forEach(c => c.classList.remove('adsphere-card-selected'));
-
-        chrome.runtime.sendMessage({ type: 'CLEAR_STORED_ADS' });
-        chrome.runtime.sendMessage({ type: 'ss:clear' });
-
-        updatePanelState();
+        performReset({ syncBackground: true });
       }
     });
 
@@ -1752,37 +2163,47 @@
       updatePanelState();
     }, 1000);
 
-    window.addEventListener('scroll', () => {
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      domObserver = new MutationObserver(() => {
+        if (observerTimer) return;
+        observerTimer = setTimeout(() => {
+          observerTimer = null;
+          if (isCapturing && !isPaused) {
+            scanAndTransmit();
+          } else {
+            scrapeAdsFromDOM();
+          }
+        }, 260);
+      });
+      domObserver.observe(document.body, { childList: true, subtree: true });
+    }
+
+    routeWatchInterval = setInterval(() => {
+      if (location.href !== lastKnownUrl) {
+        lastKnownUrl = location.href;
+        dismissedIds.clear();
+        if (scroller) scroller.resetIdle();
+        updatePanelState();
+      }
+    }, 650);
+
+    document.addEventListener('scroll', () => {
       if (isCapturing && !isPaused) {
-        const items = scrapeAdsFromDOM();
-        if (items.length > 0) {
-          transmitBatch(items);
-          updatePanelState();
-        }
+        scanAndTransmit();
       } else {
         scrapeAdsFromDOM();
       }
-    }, { passive: true });
+    }, { passive: true, capture: true });
   }
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'ss:status') {
-      sendResponse({ ok: true, seen: capturedAds.size });
+      sendResponse({ ok: true, seen: capturedAds.size, epoch: sessionEpoch });
       return true;
     }
     if (msg.type === 'ss:reset-session' || msg.type === 'CLEAR_STORED_ADS') {
-      isCapturing = false;
-      isPaused = false;
-      if (scanInterval) {
-        clearInterval(scanInterval);
-        scanInterval = null;
-      }
-      if (scroller) scroller.stop('off');
-      capturedAds.clear();
-      selectedAdIds.clear();
-      graphqlCatalog.clear();
-      updatePanelState();
-      sendResponse({ ok: true });
+      performReset({ syncBackground: false, nextEpoch: msg.epoch });
+      sendResponse({ ok: true, epoch: sessionEpoch });
       return true;
     }
   });

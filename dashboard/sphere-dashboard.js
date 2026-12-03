@@ -92,8 +92,25 @@
   const FORMATS = [
     { id: 'video', label: 'Videos & Reels', icon: '▶' },
     { id: 'carousel', label: 'Carousels', icon: '❐' },
-    { id: 'single_post', label: 'Single images', icon: '▢' }
+    { id: 'single_post', label: 'Single images', icon: '▢' },
+    { id: 'text', label: 'Text / Search Ads', icon: 'Aa' }
   ];
+
+  function classifyAdCategory(ad) {
+    if (ad.primaryCategory) return ad.primaryCategory;
+    const txt = `${ad.page_name || ''} ${ad.headline || ''} ${ad.body || ''} ${ad.caption || ''} ${ad.cta_text || ''} ${ad.domain || ''}`.toLowerCase();
+    if (/(%|off|sale|flash|deal|discount|limited time|bogo|offer)/i.test(txt)) return 'promo_urgency';
+    if (/(saas|software|ai|crm|app|automation|shopify|platform|analytics|tool|cloud)/i.test(txt)) return 'saas_tech';
+    if (/(supplement|fitness|gym|workout|nutrition|health|protein|wellness|skin|serum)/i.test(txt)) return 'health_wellness';
+    if (/(sneaker|shoes|apparel|fashion|beauty|skincare|dress|jewelry|cosmetic)/i.test(txt)) return 'fashion_beauty';
+    if (/(invest|finance|real estate|mortgage|wealth|credit|loan|bank|tax)/i.test(txt)) return 'finance_realestate';
+    if (/(course|coach|webinar|workshop|masterclass|mentorship|training)/i.test(txt)) return 'info_coaching';
+    if (/(ugc|review|unbox|i tried|testimonial|rating|customers love)/i.test(txt)) return 'ugc_testimonials';
+    if (/(agency|media buy|roas|scale your|client acquisition|book a call|consultation|demo|lead)/i.test(txt)) return 'lead_gen';
+    if ((ad.active_days || 1) >= 30) return 'winning_longevity';
+    if (/(shop|buy|order|free shipping|store|product|cart)/i.test(txt)) return 'ecommerce';
+    return 'keep_reference';
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -564,6 +581,40 @@
       active_days: 206, duration_formatted: '206 days (6 mos, 23 days)', duration_short: '206d',
       start_date: '2025-08-01T00:00:00.000Z', is_active: true,
       canonicalUrl: 'https://www.facebook.com/ads/library/?id=demo_ag1_1'
+    },
+    {
+      id: 'CR990011223344', ad_archive_id: 'CR990011223344',
+      source: 'google', channel: 'Google Ads',
+      page_name: 'Shopify', instagram_actor: 'shopify.com', domain: 'shopify.com',
+      facebook_page_url: 'https://adstransparency.google.com/advertiser/AR1122334455',
+      mediaType: 'video', format: 'Video',
+      dimensions: { width: 1280, height: 720 }, dimension_str: '1280x720', aspect_ratio: '16:9', aspect_label: '16:9 YouTube / Video',
+      platforms: ['google', 'youtube'],
+      thumbnailUrl: 'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=600&auto=format&fit=crop&q=80',
+      headline: 'Start Selling Worldwide with Shopify',
+      caption: 'Launch your online store with built-in checkout and marketing tools.',
+      hook: 'Launch your online store with built-in checkout',
+      primaryCategory: 'saas_tech',
+      active_days: 92, duration_formatted: '92 days', duration_short: '92d',
+      start_date: '2025-12-01T00:00:00.000Z', is_active: true,
+      canonicalUrl: 'https://adstransparency.google.com/advertiser/AR1122334455/creative/CR990011223344'
+    },
+    {
+      id: 'CR990011223345', ad_archive_id: 'CR990011223345',
+      source: 'google', channel: 'Google Ads',
+      page_name: 'HubSpot', instagram_actor: 'hubspot.com', domain: 'hubspot.com',
+      facebook_page_url: 'https://adstransparency.google.com/advertiser/AR5566778899',
+      mediaType: 'text', format: 'Text',
+      dimensions: { width: 1080, height: 1080 }, dimension_str: 'Text Search', aspect_ratio: '1:1', aspect_label: 'Search Text Ad',
+      platforms: ['google'],
+      thumbnailUrl: '',
+      headline: 'HubSpot CRM Platform — Grow Better with AI',
+      caption: 'Free CRM, marketing automation, and pipeline tracking built for scaling teams.',
+      hook: 'HubSpot CRM Platform — Grow Better with AI',
+      primaryCategory: 'lead_gen',
+      active_days: 52, duration_formatted: '52 days', duration_short: '52d',
+      start_date: '2026-01-10T00:00:00.000Z', is_active: true,
+      canonicalUrl: 'https://adstransparency.google.com/advertiser/AR5566778899/creative/CR990011223345'
     }
   ];
 
@@ -573,10 +624,11 @@
       this.scheduler = new AnimationScheduler();
       if (typeof OrbitalSphere !== 'undefined') {
         this.sphere = new OrbitalSphere($('pile-anchor'), {
-          radius: 175,
-          tileSize: 64,
-          speed: 0.35,
-          onTileClick: (ad) => this.openDetailModal(ad)
+          coreTheme: 'emerald',
+          accentColor: '#10B981',
+          speed: 0.3,
+          onTileClick: (ad) => this.openDetailModal(ad),
+          onCoreClick: () => this.runSort()
         });
       }
       this.pile = new Pile($('fly-layer'), $('pile-anchor'), this.scheduler);
@@ -587,6 +639,7 @@
 
       this.filters = {
         search: '',
+        source: '',
         brand: '',
         ig: '',
         platform: '',
@@ -611,7 +664,7 @@
 
       const stored = await this.loadStoredItems();
       if (stored && stored.length > 0) {
-        this.items = stored;
+        this.items = stored.map(a => ({ ...a, primaryCategory: classifyAdCategory(a) }));
         this.populateCrmDropdowns();
         this.applyCrmFilters();
       } else {
@@ -745,6 +798,7 @@
     // Apply CRM Filters
     applyCrmFilters() {
       this.filters.search = $('crm-search').value.trim().toLowerCase();
+      this.filters.source = $('crm-source') ? $('crm-source').value : '';
       this.filters.brand = $('crm-brand').value;
       this.filters.ig = $('crm-ig').value;
       this.filters.platform = $('crm-platform').value;
@@ -767,8 +821,11 @@
       }
 
       this.filteredItems = this.items.filter(item => {
+        const adSource = item.source || 'meta';
+        if (this.filters.source && adSource !== this.filters.source) return false;
+
         if (this.filters.search) {
-          const text = `${item.page_name} ${item.headline} ${item.caption} ${item.hook} ${item.id} ${item.instagram_actor}`.toLowerCase();
+          const text = `${item.page_name} ${item.headline} ${item.caption} ${item.body || ''} ${item.hook} ${item.id} ${item.instagram_actor} ${item.domain || ''}`.toLowerCase();
           if (!text.includes(this.filters.search)) return false;
         }
 
@@ -818,6 +875,7 @@
 
     renderPills() {
       const pills = [];
+      if (this.filters.source) pills.push({ key: 'source', label: `Channel: ${this.filters.source === 'google' ? 'Google Ads' : 'Meta Ads'}` });
       if (this.filters.brand) pills.push({ key: 'brand', label: `Brand: ${this.filters.brand}` });
       if (this.filters.ig) pills.push({ key: 'ig', label: `IG: ${this.filters.ig}` });
       if (this.filters.platform) pills.push({ key: 'platform', label: `Platform: ${this.filters.platform}` });
@@ -850,6 +908,7 @@
       list.querySelectorAll('[data-del]').forEach(btn => {
         btn.addEventListener('click', () => {
           const k = btn.dataset.del;
+          if (k === 'source' && $('crm-source')) $('crm-source').value = '';
           if (k === 'brand') $('crm-brand').value = '';
           if (k === 'ig') $('crm-ig').value = '';
           if (k === 'platform') $('crm-platform').value = '';
@@ -871,13 +930,15 @@
       this.renderCategoryThumbnails();
       this.renderFormatThumbnails();
       this.renderReviewSection();
+      if ($('done-summary')) $('done-summary').hidden = true;
+      if ($('status-line')) $('status-line').textContent = '';
 
       if (this.filteredItems.length === 0) {
         $('pile-empty').hidden = false;
         $('pile-empty').innerHTML = `
           <div style="text-align: center; padding: 24px;">
             <p style="font-size: 15px; font-weight: 500; margin-bottom: 6px;">No ads match current filters</p>
-            <p style="font-size: 12px; color: #a9a79d; margin-bottom: 12px;">Try clearing filters or selecting another brand.</p>
+            <p style="font-size: 12px; color: #a9a79d; margin-bottom: 12px;">Try clearing filters or capturing ads from Meta or Google Ads Transparency.</p>
             <button class="btn btn-sm" id="empty-clear-btn">Clear All Filters</button>
           </div>
         `;
@@ -889,6 +950,7 @@
       } else {
         $('pile-empty').hidden = true;
         if (this.sphere) {
+          this.sphere.measure();
           this.sphere.setAds(this.filteredItems);
           this.sphere.startSpin();
         } else {
@@ -900,6 +962,7 @@
 
     bindCrmEvents() {
       $('crm-search').addEventListener('input', () => this.applyCrmFilters());
+      if ($('crm-source')) $('crm-source').addEventListener('change', () => this.applyCrmFilters());
       $('crm-brand').addEventListener('change', () => this.applyCrmFilters());
       $('crm-ig').addEventListener('change', () => this.applyCrmFilters());
       $('crm-platform').addEventListener('change', () => this.applyCrmFilters());
@@ -920,6 +983,7 @@
 
       $('crm-clear-btn').addEventListener('click', () => {
         $('crm-search').value = '';
+        if ($('crm-source')) $('crm-source').value = '';
         $('crm-brand').value = '';
         $('crm-ig').value = '';
         $('crm-platform').value = '';
@@ -1028,14 +1092,23 @@
     bindRuntime() {
       if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
         chrome.runtime.onMessage.addListener((msg) => {
-          if (msg.type === 'ss:library-updated' && !this.isDemo) {
-            this.loadStoredItems().then(items => {
-              this.items = items || [];
+          if (msg.type === 'ss:library-updated') {
+            if (msg.total === 0) {
+              this.isDemo = false;
+              this.items = [];
               this.populateCrmDropdowns();
               this.applyCrmFilters();
-            });
+            } else {
+              this.isDemo = false;
+              this.loadStoredItems().then(items => {
+                this.items = (items || []).map(a => ({ ...a, primaryCategory: classifyAdCategory(a) }));
+                this.populateCrmDropdowns();
+                this.applyCrmFilters();
+              });
+            }
           }
           if (msg.type === 'ss:reset-session') {
+            this.isDemo = false;
             this.items = [];
             this.populateCrmDropdowns();
             this.applyCrmFilters();
@@ -1151,7 +1224,7 @@
       }
     }
 
-    // Flying Sort Animation
+    // Flying Sort Animation from 3D Sphere directly into category cards
     async runSort() {
       if (this.phase === 'sorting' || this.filteredItems.length === 0) return;
       this.phase = 'sorting';
@@ -1160,46 +1233,69 @@
       sortBtn.disabled = true;
       $('status-line').textContent = 'Sorting ads into strategic categories…';
 
-      const getTargetBounds = (catId) => {
+      const getTargetPoint = (ad) => {
+        const catId = ad?.primaryCategory || 'keep_reference';
         const card = document.querySelector(`.cat[data-cat="${catId}"]`);
         if (card) {
           const rect = card.getBoundingClientRect();
           return {
-            x: rect.left,
-            y: rect.top,
-            width: rect.width,
-            height: rect.height
+            x: rect.left + rect.width * (0.3 + Math.random() * 0.4),
+            y: rect.top + rect.height * (0.3 + Math.random() * 0.4)
           };
         }
-        return { x: window.innerWidth / 2, y: window.innerHeight / 2, width: 40, height: 40 };
+        return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
       };
 
-      await this.pile.sort(getTargetBounds, {
-        onLand: (catId) => {
-          const badge = document.querySelector(`[data-badge="${catId}"]`);
-          if (badge) {
-            badge.classList.remove('bump');
-            void badge.offsetWidth;
-            badge.classList.add('bump');
-          }
-        },
-        onProgress: (current, total) => {
-          $('status-line').textContent = `Sorted ${current} of ${total} ads…`;
+      const bumpCategory = (ad) => {
+        const catId = ad?.primaryCategory || 'keep_reference';
+        const badge = document.querySelector(`[data-badge="${catId}"]`);
+        if (badge) {
+          badge.classList.remove('bump');
+          void badge.offsetWidth;
+          badge.classList.add('bump');
         }
-      });
+      };
+
+      if (this.sphere && this.sphere.tiles.length > 0) {
+        await this.sphere.flyToSort(getTargetPoint, {
+          onLand: (ad) => bumpCategory(ad),
+          onProgress: (current, total) => {
+            $('status-line').textContent = `Sorted ${current} of ${total} orbital ads…`;
+          }
+        });
+      } else {
+        const getTargetBounds = (catId) => {
+          const card = document.querySelector(`.cat[data-cat="${catId}"]`);
+          if (card) {
+            const rect = card.getBoundingClientRect();
+            return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+          }
+          return { x: window.innerWidth / 2, y: window.innerHeight / 2, width: 40, height: 40 };
+        };
+        await this.pile.sort(getTargetBounds, {
+          onLand: (catId) => bumpCategory({ primaryCategory: catId }),
+          onProgress: (current, total) => {
+            $('status-line').textContent = `Sorted ${current} of ${total} ads…`;
+          }
+        });
+      }
 
       this.phase = 'sorted';
       sortBtn.disabled = false;
       $('status-line').textContent = 'All ads neatly organized.';
       $('done-summary').hidden = false;
       $('done-summary').innerHTML = `
-        <div style="text-align: center; padding: 20px;">
+        <div style="text-align: center; padding: 20px; position: relative; z-index: 200;">
           <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 6px;">Library Organized</h3>
           <p style="font-size: 12px; color: #a9a79d; margin-bottom: 12px;">All ${this.filteredItems.length} ads in view sorted into angles and formats.</p>
-          <button class="btn btn-primary" id="done-open-lib">Open Library Sheet</button>
+          <div style="display:flex;gap:8px;justify-content:center;">
+            <button class="btn btn-primary" id="done-open-lib">Open Library Sheet</button>
+            <button class="btn" id="done-replay-sphere">↻ Spin Sphere Again</button>
+          </div>
         </div>
       `;
       $('done-open-lib')?.addEventListener('click', () => this.openLibrary());
+      $('done-replay-sphere')?.addEventListener('click', () => this.replay());
 
       this.renderCategoryThumbnails();
       this.renderFormatThumbnails();
@@ -1265,7 +1361,11 @@
         const mImg = mediaBox.querySelector('img');
         if (mImg) mImg.addEventListener('error', () => { mImg.src = '../icons/icon-48.png'; }, { once: true });
       } else {
-        mediaBox.innerHTML = `<div style="padding: 40px; color:#a9a79d;">No visual asset available</div>`;
+        mediaBox.innerHTML = `<div style="padding: 28px; text-align: center; color: #e2e8f0;">
+          <div style="font-size: 11px; color: #38bdf8; font-weight: 700; text-transform: uppercase; margin-bottom: 6px;">${ad.source === 'google' ? 'Google Text / Search Ad' : 'Text Creative'}</div>
+          <div style="font-weight: 600; margin-bottom: 6px;">${ad.headline || ad.hook || ad.page_name || ''}</div>
+          <div style="font-size: 12px; color: #a9a79d;">${ad.body || ad.caption || ad.domain || 'No visual asset available'}</div>
+        </div>`;
       }
 
       $('detail-dimensions').textContent = ad.dimension_str || '1080 x 1080';
@@ -1308,6 +1408,7 @@
       }
 
       $('detail-meta-btn').href = ad.canonicalUrl || `https://www.facebook.com/ads/library/?id=${ad.id}`;
+      $('detail-meta-btn').textContent = ad.source === 'google' ? 'View in Google Ads Transparency ↗' : 'View in Meta Ad Library ↗';
 
       $('detail-modal').style.display = 'flex';
     }
@@ -1387,12 +1488,13 @@
                     ` : ''}
 
                     <p style="font-size: 12px; line-height: 1.45; color: #d4d2c9; max-height: 60px; overflow: hidden; text-overflow: ellipsis; margin: 0;">
-                      ${ad.caption || 'No copy extracted'}
+                      <span style="font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: ${ad.source === 'google' ? '#0284c7' : '#059669'}; color: #fff; margin-right: 5px;">${ad.source === 'google' ? 'Google' : 'Meta'}</span>
+                      ${ad.headline || ad.caption || ad.body || 'No copy extracted'}
                     </p>
 
                     <div style="margin-top: auto; display: flex; gap: 6px;" class="card-footer-actions">
                       <a href="${ad.canonicalUrl}" target="_blank" class="btn btn-sm" style="flex: 1; text-align: center; text-decoration: none; font-size: 11px;">
-                        Meta Library ↗
+                        ${ad.source === 'google' ? 'Google Transparency ↗' : 'Meta Library ↗'}
                       </a>
                       <select class="btn btn-sm" data-change-cat="${ad.id}" style="font-size: 11px; padding: 4px 6px;">
                         ${CATEGORIES.map(c => `<option value="${c.id}"${ad.primaryCategory === c.id ? ' selected' : ''}>${c.label}</option>`).join('')}
@@ -1477,7 +1579,9 @@
       this.filteredItems = [];
       if (this.sphere) this.sphere.clear();
       this.pile.clear();
-      this.saveItems();
+      if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+        chrome.storage.local.remove(['ad_library_items']);
+      }
       if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
         chrome.runtime.sendMessage({ type: 'ss:clear' });
       }
@@ -1524,12 +1628,13 @@
       });
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(overviewRows), 'Overview');
 
-      // Sheet 2: All Filtered Ads (With full CRM columns)
+      // Sheet 2: All Filtered Ads (With full CRM columns + Channel)
       const allRows = exportList.map(i => ({
-        'Archive ID': i.id || i.ad_archive_id,
+        'Archive / Creative ID': i.id || i.ad_archive_id,
+        'Channel': i.channel || (i.source === 'google' ? 'Google Ads' : 'Meta Ads'),
         'Advertiser / Brand': i.page_name,
-        'Instagram Account': i.instagram_actor || '',
-        'Facebook Page URL': i.facebook_page_url || (i.page_id ? `https://facebook.com/${i.page_id}` : ''),
+        'IG Handle / Domain': i.instagram_actor || i.domain || '',
+        'Advertiser URL': i.facebook_page_url || i.advertiser_url || (i.page_id ? `https://facebook.com/${i.page_id}` : ''),
         'Format': i.format || i.mediaType,
         'Dimensions (W x H)': i.dimension_str || (i.dimensions ? `${i.dimensions.width}x${i.dimensions.height}` : '1080x1080'),
         'Aspect Ratio': i.aspect_label || i.aspect_ratio || '1:1 Square',
@@ -1543,8 +1648,8 @@
         'Primary Copy': i.caption || i.body || '',
         'CTA': i.cta_text || 'Learn More',
         'Landing Page URL': i.destinationUrl || i.link_url || '',
-        'Media URL': i.videoUrl || i.thumbnailUrl || '',
-        'Meta Library Link': i.canonicalUrl || `https://www.facebook.com/ads/library/?id=${i.id}`
+        'Media URL': i.videoUrl || i.youtubeUrl || i.thumbnailUrl || '',
+        'Library Link': i.canonicalUrl || `https://www.facebook.com/ads/library/?id=${i.id}`
       }));
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(allRows), 'All_Ads');
 
